@@ -1,0 +1,427 @@
+@import "tailwindcss";
+
+/* ── Tailwind v4: dark mode via clase .dark en <html> ── */
+@variant dark (&:where(.dark, .dark *));
+
+/* ───────────────────────────────────────────────
+   KAIROS DESIGN TOKENS — Light & Dark
+─────────────────────────────────────────────── */
+:root {
+  /* Surfaces */
+  --surface-body: linear-gradient(135deg, #e6faf2 0%, #f9fafb 50%, #e6f2f9 100%);
+  --surface-card: rgba(255, 255, 255, 0.82);
+  --surface-card-solid: #ffffff;
+  --surface-input: rgba(255, 255, 255, 0.55);
+  --surface-nav: rgba(255, 255, 255, 0.92);
+  --surface-muted: #f8fafc;
+  --surface-hover: rgba(0, 0, 0, 0.03);
+  /* Borders */
+  --border-card: rgba(255, 255, 255, 0.28);
+  --border-base: #e5e7eb;
+  --border-input: #d1d5db;
+  /* Text */
+  --text-base: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #9ca3af;
+  /* Shadows */
+  --shadow-card: 0 2px 15px -3px rgba(0,0,0,0.07), 0 10px 20px -2px rgba(0,0,0,0.04);
+  --shadow-card-hover: 0 4px 20px -3px rgba(0,0,0,0.10), 0 12px 24px -2px rgba(0,0,0,0.06);
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(0,0,0,0.15);
+  --scrollbar-track: transparent;
+}
+
+.dark {
+  --surface-body: linear-gradient(135deg, #080c14 0%, #0d1117 50%, #080e1a 100%);
+  --surface-card: rgba(20, 24, 40, 0.88);
+  --surface-card-solid: #141828;
+  --surface-input: rgba(255, 255, 255, 0.06);
+  --surface-nav: rgba(10, 13, 22, 0.96);
+  --surface-muted: #0f1320;
+  --surface-hover: rgba(255, 255, 255, 0.04);
+  --border-card: rgba(255, 255, 255, 0.07);
+  --border-base: #1e2535;
+  --border-input: #2d3a5e;
+  --text-base: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --shadow-card: 0 2px 20px -3px rgba(0,0,0,0.35), 0 10px 24px -2px rgba(0,0,0,0.22);
+  --shadow-card-hover: 0 4px 28px -3px rgba(0,0,0,0.45), 0 14px 30px -2px rgba(0,0,0,0.3);
+  --scrollbar-thumb: rgba(255,255,255,0.1);
+}
+
+@theme {
+  /* Kairos Primary Color — Verde */
+  --color-primary-50: #e6faf2;
+  --color-primary-100: #c2f4df;
+  --color-primary-200: #9eeecb;
+  --color-primary-300: #7ae8b8;
+  --color-primary-400: #56e2a4;
+  --color-primary-500: #26d07c;
+  --color-primary-600: #1fb668;
+  --color-primary-700: #189c54;
+  --color-primary-800: #118240;
+  --color-primary-900: #0a682c;
+
+  /* Kairos Secondary Color — Azul */
+  --color-secondary-50: #e6f2f9;
+  --color-secondary-100: #b3d9ef;
+  --color-secondary-200: #80c0e5;
+  --color-secondary-300: #4da7db;
+  --color-secondary-400: #1a8ed1;
+  --color-secondary-500: #005b90;
+  --color-secondary-600: #004c79;
+  --color-secondary-700: #003d62;
+  --color-secondary-800: #002e4b;
+  --color-secondary-900: #001f34;
+}
+
+/* ── Keyframes ─────────────────────────────── */
+@keyframes slideUp {
+  0%   { opacity: 0; transform: translateY(20px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeIn {
+  0%   { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes pulse-slow {
+  0%, 100% { opacity: 0.3; }
+  50%       { opacity: 0.5; }
+}
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* ── Scrollbar ─────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 10px;
+}
+
+/* ── Base Layer ────────────────────────────── */
+@layer base {
+  * { border-color: var(--border-base); }
+
+  html { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--surface-body);
+    color: var(--text-base);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+    @apply antialiased min-h-screen;
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3, h4, h5, h6 { color: var(--text-base); @apply font-semibold; }
+
+  :where(a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 3px solid var(--color-primary-600);
+    outline-offset: 3px;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+/* ── Components Layer ──────────────────────── */
+@layer components {
+
+  /* — Buttons — */
+  .btn-primary {
+    background: linear-gradient(135deg, #26d07c 0%, #1fb668 100%);
+    @apply text-white font-semibold px-6 py-3 rounded-xl
+      shadow-[0_4px_20px_-2px_rgba(38,208,124,0.3)]
+      hover:shadow-[0_6px_24px_-2px_rgba(38,208,124,0.4)]
+      hover:scale-105 active:scale-95 transition-all duration-200
+      disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100;
+  }
+
+  .btn-secondary {
+    background: linear-gradient(135deg, #005b90 0%, #003d62 100%);
+    @apply text-white font-semibold px-5 py-2.5 rounded-lg
+      shadow-[0_4px_20px_-2px_rgba(0,91,144,0.3)]
+      hover:shadow-[0_6px_24px_-2px_rgba(0,91,144,0.4)]
+      hover:scale-105 active:scale-95 transition-all duration-200;
+  }
+
+  .btn-ghost {
+    color: var(--text-secondary);
+    @apply hover:bg-black/5 dark:hover:bg-white/5 font-semibold px-5 py-2.5 rounded-lg transition-all duration-200;
+  }
+
+  /* — Inputs — */
+  .input-field {
+    background: var(--surface-input);
+    border-color: var(--border-input);
+    color: var(--text-base);
+    @apply w-full px-4 py-3 rounded-xl border-2
+      focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10
+      transition-all duration-200 outline-none
+      disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .input-field::placeholder { color: var(--text-muted); }
+
+  .input-with-icon { @apply pl-10; }
+
+  /* — Cards — */
+  .card {
+    animation: slideUp 0.4s ease-out;
+    background: var(--surface-card);
+    border: 1px solid var(--border-card);
+    box-shadow: var(--shadow-card);
+    @apply backdrop-blur-xl rounded-2xl p-8 transition-shadow duration-300;
+  }
+  .card:hover { box-shadow: var(--shadow-card-hover); }
+
+  .card-lg {
+    animation: slideUp 0.4s ease-out;
+    background: var(--surface-card);
+    border: 1px solid var(--border-card);
+    box-shadow: var(--shadow-card);
+    @apply backdrop-blur-xl rounded-3xl p-10;
+  }
+
+  /* Subtle surface card (no animation, for nested panels) */
+  .surface-card {
+    background: var(--surface-card-solid);
+    border: 1px solid var(--border-base);
+    @apply rounded-xl shadow-sm;
+  }
+
+  /* — Badges — */
+  .badge {
+    @apply inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold;
+  }
+  .badge-primary {
+    background: linear-gradient(135deg, #26d07c, #1fb668);
+    @apply text-white shadow-[0_4px_20px_-2px_rgba(38,208,124,0.3)];
+  }
+  .badge-secondary {
+    background: linear-gradient(135deg, #005b90, #003d62);
+    @apply text-white shadow-[0_4px_20px_-2px_rgba(0,91,144,0.3)];
+  }
+  .badge-success { @apply bg-primary-500 text-white; }
+
+  /* — Loading — */
+  .spinner {
+    @apply animate-spin h-5 w-5 border-2 border-white/30 border-t-white rounded-full;
+  }
+  .spinner-dark {
+    @apply animate-spin h-5 w-5 border-2 rounded-full;
+    border-color: var(--text-muted);
+    border-top-color: var(--color-primary-500, #26d07c);
+  }
+
+  /* — Navbar — */
+  .navbar {
+    background: var(--surface-nav);
+    border-bottom: 1px solid var(--border-card);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    @apply shadow-sm sticky top-0 z-50;
+  }
+
+  /* — Icon containers — */
+  .icon-wrapper { @apply rounded-xl flex items-center justify-center transition-colors duration-300; }
+  .icon-wrapper-primary { @apply bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400 group-hover:bg-primary-500 group-hover:text-white; }
+  .icon-wrapper-secondary { @apply bg-secondary-100 text-secondary-600 dark:bg-secondary-900/30 dark:text-secondary-400 group-hover:bg-secondary-500 group-hover:text-white; }
+
+  /* — Stat card — */
+  .stat-card {
+    background: var(--surface-card-solid);
+    border: 1px solid var(--border-base);
+    @apply rounded-xl p-5 shadow-sm transition-all duration-200 hover:shadow-md;
+  }
+
+  /* — Page header — */
+  .page-header {
+    @apply mb-6;
+  }
+  .page-title {
+    color: var(--text-base);
+    @apply text-3xl font-bold;
+  }
+  .page-subtitle {
+    color: var(--text-secondary);
+    @apply text-sm mt-1;
+  }
+
+  /* — Animations — */
+  .animate-fade-in { animation: fadeIn 0.5s ease-out; }
+  .animate-slide-up { animation: slideUp 0.4s ease-out; }
+  .animate-pulse-slow { animation: pulse-slow 3s ease-in-out infinite; }
+
+  /* — Gradient backgrounds — */
+  .bg-gradient-soft { background: var(--surface-body); }
+
+  /* — Tab nav — */
+  .tab-active {
+    background: var(--surface-card-solid);
+    color: var(--color-primary-600, #1fb668);
+    @apply shadow-sm font-semibold border-b-2 border-primary-500;
+  }
+  .tab-inactive {
+    color: var(--text-muted);
+    @apply hover:text-gray-700 dark:hover:text-gray-300 font-medium transition-colors;
+  }
+
+  /* — Toast — */
+  .toast-ok  { @apply bg-primary-600 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium; }
+  .toast-err { @apply bg-red-600 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   AUTO DARK MODE — adapta componentes que no tienen clases dark:
+   Especificidad 0,2,0 (.dark + clase) supera a dark: via :where (0,1,0)
+   Valores equivalentes: ambos producen fondos oscuros y texto claro
+═══════════════════════════════════════════════════════════════════ */
+
+/* ── Fondos ──────────────────────────────────────────────────────── */
+.dark .bg-white            { background-color: var(--surface-card-solid); }
+.dark .bg-gray-50          { background-color: var(--surface-muted); }
+.dark .bg-gray-100         { background-color: rgba(255,255,255,0.06); }
+.dark .bg-gray-200         { background-color: rgba(255,255,255,0.10); }
+
+/* Tint semantic surfaces instead of leaving light pastel panels in dark mode. */
+.dark .bg-blue-100, .dark .bg-blue-200 { background-color: rgba(59,130,246,0.18); }
+.dark .bg-sky-100, .dark .bg-sky-200 { background-color: rgba(14,165,233,0.18); }
+.dark .bg-indigo-100, .dark .bg-indigo-200 { background-color: rgba(99,102,241,0.18); }
+.dark .bg-green-100, .dark .bg-green-200 { background-color: rgba(34,197,94,0.16); }
+.dark .bg-emerald-100, .dark .bg-emerald-200 { background-color: rgba(16,185,129,0.16); }
+.dark .bg-teal-100, .dark .bg-teal-200 { background-color: rgba(20,184,166,0.16); }
+.dark .bg-cyan-100, .dark .bg-cyan-200 { background-color: rgba(6,182,212,0.16); }
+.dark .bg-yellow-100, .dark .bg-yellow-200 { background-color: rgba(234,179,8,0.16); }
+.dark .bg-amber-100, .dark .bg-amber-200 { background-color: rgba(245,158,11,0.16); }
+.dark .bg-orange-100, .dark .bg-orange-200 { background-color: rgba(249,115,22,0.16); }
+.dark .bg-red-100, .dark .bg-red-200 { background-color: rgba(239,68,68,0.16); }
+.dark .bg-rose-100, .dark .bg-rose-200 { background-color: rgba(244,63,94,0.16); }
+.dark .bg-pink-100, .dark .bg-pink-200 { background-color: rgba(236,72,153,0.16); }
+.dark .bg-purple-100, .dark .bg-purple-200 { background-color: rgba(168,85,247,0.16); }
+.dark .bg-violet-100, .dark .bg-violet-200 { background-color: rgba(139,92,246,0.16); }
+
+/* ── Texto ───────────────────────────────────────────────────────── */
+.dark .text-gray-950,
+.dark .text-gray-900       { color: var(--text-base); }
+.dark .text-gray-800       { color: #e2e8f0; }
+.dark .text-gray-700       { color: #cbd5e1; }
+.dark .text-gray-600       { color: var(--text-secondary); }
+.dark .text-gray-500       { color: var(--text-muted); }
+
+/* Course cards keep a dark surface in dark mode so light heading text stays legible. */
+.dark .course-card-header {
+  background: linear-gradient(135deg, #12372b 0%, #142633 100%);
+}
+.dark .course-card-header h3 { color: #f8fafc; }
+.dark .course-card-header p { color: #cbd5e1; }
+.dark .course-card-header h3:hover { color: #86efac; }
+
+/* Semantic text colors remain legible on dark semantic surfaces. */
+.dark .text-blue-500, .dark .text-blue-600, .dark .text-blue-700, .dark .text-blue-800, .dark .text-blue-900 { color: #93c5fd; }
+.dark .text-sky-500, .dark .text-sky-600, .dark .text-sky-700, .dark .text-sky-800, .dark .text-sky-900 { color: #7dd3fc; }
+.dark .text-indigo-500, .dark .text-indigo-600, .dark .text-indigo-700, .dark .text-indigo-800, .dark .text-indigo-900 { color: #a5b4fc; }
+.dark .text-green-500, .dark .text-green-600, .dark .text-green-700, .dark .text-green-800, .dark .text-green-900 { color: #86efac; }
+.dark .text-emerald-500, .dark .text-emerald-600, .dark .text-emerald-700, .dark .text-emerald-800, .dark .text-emerald-900 { color: #6ee7b7; }
+.dark .text-teal-500, .dark .text-teal-600, .dark .text-teal-700, .dark .text-teal-800, .dark .text-teal-900 { color: #5eead4; }
+.dark .text-cyan-500, .dark .text-cyan-600, .dark .text-cyan-700, .dark .text-cyan-800, .dark .text-cyan-900 { color: #67e8f9; }
+.dark .text-yellow-500, .dark .text-yellow-600, .dark .text-yellow-700, .dark .text-yellow-800, .dark .text-yellow-900 { color: #fde047; }
+.dark .text-amber-500, .dark .text-amber-600, .dark .text-amber-700, .dark .text-amber-800, .dark .text-amber-900 { color: #fcd34d; }
+.dark .text-orange-500, .dark .text-orange-600, .dark .text-orange-700, .dark .text-orange-800, .dark .text-orange-900 { color: #fdba74; }
+.dark .text-red-500, .dark .text-red-600, .dark .text-red-700, .dark .text-red-800, .dark .text-red-900 { color: #fca5a5; }
+.dark .text-rose-500, .dark .text-rose-600, .dark .text-rose-700, .dark .text-rose-800, .dark .text-rose-900 { color: #fda4af; }
+.dark .text-pink-500, .dark .text-pink-600, .dark .text-pink-700, .dark .text-pink-800, .dark .text-pink-900 { color: #f9a8d4; }
+.dark .text-purple-500, .dark .text-purple-600, .dark .text-purple-700, .dark .text-purple-800, .dark .text-purple-900 { color: #d8b4fe; }
+.dark .text-violet-500, .dark .text-violet-600, .dark .text-violet-700, .dark .text-violet-800, .dark .text-violet-900 { color: #c4b5fd; }
+
+/* ── Bordes ──────────────────────────────────────────────────────── */
+.dark .border-gray-100     { border-color: var(--border-base); }
+.dark .border-gray-200     { border-color: var(--border-base); }
+.dark .border-gray-300     { border-color: var(--border-input); }
+.dark .divide-gray-200 > * + *,
+.dark .divide-gray-100 > * + * { border-color: var(--border-base); }
+
+/* ── Sombras ─────────────────────────────────────────────────────── */
+.dark .shadow-sm  { box-shadow: 0 1px 2px 0 rgba(0,0,0,0.45); }
+.dark .shadow     { box-shadow: 0 1px 3px 0 rgba(0,0,0,0.5), 0 1px 2px -1px rgba(0,0,0,0.5); }
+.dark .shadow-md  { box-shadow: 0 4px 6px -1px rgba(0,0,0,0.55), 0 2px 4px -2px rgba(0,0,0,0.55); }
+.dark .shadow-lg  { box-shadow: 0 10px 15px -3px rgba(0,0,0,0.55), 0 4px 6px -4px rgba(0,0,0,0.55); }
+.dark .shadow-xl  { box-shadow: 0 20px 25px -5px rgba(0,0,0,0.55), 0 8px 10px -6px rgba(0,0,0,0.55); }
+.dark .shadow-2xl { box-shadow: 0 25px 50px -12px rgba(0,0,0,0.7); }
+
+/* ── Hover states ────────────────────────────────────────────────── */
+.dark .hover\:bg-gray-50:hover  { background-color: rgba(255,255,255,0.04); }
+.dark .hover\:bg-gray-100:hover { background-color: rgba(255,255,255,0.07); }
+.dark .hover\:bg-gray-200:hover { background-color: rgba(255,255,255,0.10); }
+
+/* ── Placeholders ────────────────────────────────────────────────── */
+.dark .placeholder-gray-400::placeholder,
+.dark .placeholder-gray-500::placeholder { color: var(--text-muted); }
+
+/* ── Tablas ──────────────────────────────────────────────────────── */
+.dark table thead tr  { background-color: var(--surface-muted); }
+.dark table tbody     { background-color: var(--surface-card-solid); }
+.dark table tbody tr:hover { background-color: rgba(255,255,255,0.04); }
+.dark table td,
+.dark table th        { border-color: var(--border-base); color: var(--text-secondary); }
+.dark table th        { color: var(--text-muted); }
+
+/* ── bg-white con opacidad (variantes /50, /60, /80, /90, /95) ─── */
+.dark .bg-white\/50  { background-color: rgba(20,24,40,0.80); }
+.dark .bg-white\/60  { background-color: rgba(20,24,40,0.88); }
+.dark .bg-white\/70  { background-color: rgba(20,24,40,0.92); }
+.dark .bg-white\/80  { background-color: rgba(10,13,22,0.95); }
+.dark .bg-white\/90  { background-color: rgba(10,13,22,0.97); }
+.dark .bg-white\/95  { background-color: rgba(10,13,22,0.98); }
+
+/* ── Fondos semánticos (*-50) → versión oscura traslúcida ─────── */
+.dark .bg-blue-50    { background-color: rgba(59,130,246,0.12); }
+.dark .bg-sky-50     { background-color: rgba(14,165,233,0.12); }
+.dark .bg-indigo-50  { background-color: rgba(99,102,241,0.12); }
+.dark .bg-green-50   { background-color: rgba(34,197,94,0.10); }
+.dark .bg-emerald-50 { background-color: rgba(16,185,129,0.10); }
+.dark .bg-teal-50    { background-color: rgba(20,184,166,0.10); }
+.dark .bg-cyan-50    { background-color: rgba(6,182,212,0.10); }
+.dark .bg-yellow-50  { background-color: rgba(234,179,8,0.10); }
+.dark .bg-amber-50   { background-color: rgba(245,158,11,0.10); }
+.dark .bg-orange-50  { background-color: rgba(249,115,22,0.10); }
+.dark .bg-red-50     { background-color: rgba(239,68,68,0.10); }
+.dark .bg-rose-50    { background-color: rgba(244,63,94,0.10); }
+.dark .bg-pink-50    { background-color: rgba(236,72,153,0.10); }
+.dark .bg-purple-50  { background-color: rgba(168,85,247,0.10); }
+.dark .bg-violet-50  { background-color: rgba(139,92,246,0.10); }
+.dark .bg-fuchsia-50 { background-color: rgba(217,70,239,0.10); }
+
+/* ── Bordes semánticos (*-200) → versión oscura traslúcida ───── */
+.dark .border-blue-200    { border-color: rgba(59,130,246,0.28); }
+.dark .border-sky-200     { border-color: rgba(14,165,233,0.25); }
+.dark .border-indigo-200  { border-color: rgba(99,102,241,0.25); }
+.dark .border-green-200   { border-color: rgba(34,197,94,0.22); }
+.dark .border-emerald-200 { border-color: rgba(16,185,129,0.22); }
+.dark .border-teal-200    { border-color: rgba(20,184,166,0.22); }
+.dark .border-yellow-200  { border-color: rgba(234,179,8,0.22); }
+.dark .border-orange-200  { border-color: rgba(249,115,22,0.22); }
+.dark .border-red-200     { border-color: rgba(239,68,68,0.22); }
+.dark .border-pink-200    { border-color: rgba(236,72,153,0.22); }
+.dark .border-purple-200  { border-color: rgba(168,85,247,0.22); }
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

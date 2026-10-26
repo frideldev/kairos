@@ -1,0 +1,327 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ============================================
+    // FUNCIONES HELPER
+    // ============================================
+    
+    // Verifica que solo se estén actualizando ciertos campos
+    function onlyUpdatingFields(allowedFields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedFields);
+    }
+    
+    // ============================================
+    // COLECCIÓN: USERS
+    // ============================================
+    match /users/{userId} {
+      // Lectura: Cualquier usuario autenticado puede leer usuarios (necesario para queries)
+      allow read: if request.auth != null;
+      
+      // Crear: Solo durante registro (sin autenticación) o si el uid coincide
+      allow create: if request.auth == null || request.auth.uid == userId;
+      
+      // Actualizar: Solo el propio usuario, un admin, o un docente actualizando XP
+      allow update: if request.auth != null && (
+        request.auth.uid == userId ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        // Permitir que docentes actualicen xp_total (para aprobar tareas)
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente' &&
+         onlyUpdatingFields(['xp_total', 'updated_at']))
+      );
+      
+      // Eliminar: Solo admin
+      allow delete: if request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: WORLDS
+    // ============================================
+    match /worlds/{worldId} {
+      // Lectura: Permitir a no autenticados (para registro) y autenticados
+      // Solo pueden leer mundos activos
+      allow read: if request.auth == null || request.auth != null;
+      
+      // Escribir: Solo admin
+      allow write: if request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: COURSES
+    // ============================================
+    match /courses/{courseId} {
+      // Lectura: Todos los autenticados del mismo mundo
+      allow read: if request.auth != null;
+      
+      // Crear/Actualizar: Admin o docente
+      allow create, update: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Eliminar: Solo admin
+      allow delete: if request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: MISSIONS
+    // ============================================
+    match /missions/{missionId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear/Actualizar/Eliminar: Admin o docente
+      allow create, update, delete: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: TASKS
+    // ============================================
+    match /tasks/{taskId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear/Actualizar/Eliminar: Admin o docente
+      allow create, update, delete: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: PROGRESS
+    // ============================================
+    match /progress/{progressId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear/Actualizar: Todos los autenticados
+      allow create, update: if request.auth != null;
+      
+      // Eliminar: Admin o docente
+      allow delete: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: ENROLLMENTS
+    // ============================================
+    match /enrollments/{enrollmentId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear: Todos los autenticados
+      allow create: if request.auth != null;
+      
+      // Actualizar/Eliminar: Admin o docente
+      allow update, delete: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: SYNDICATES
+    // ============================================
+    match /syndicates/{syndicateId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear/Eliminar: Admin o docente
+      allow create, delete: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Actualizar: Admin, docente (completo), o docente actualizando solo XP
+      allow update: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente' && (
+          // Puede actualizar cualquier campo si es docente
+          true ||
+          // O específicamente solo XP (para aprobar tareas)
+          onlyUpdatingFields(['total_xp', 'updated_at'])
+        ))
+      );
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: SYNDICATE_MEMBERS
+    // ============================================
+    match /syndicate_members/{memberId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear: Todos los autenticados
+      allow create: if request.auth != null;
+      
+      // Actualizar/Eliminar: Admin, docente o el propio usuario
+      allow update, delete: if request.auth != null;
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: BADGES
+    // ============================================
+    match /badges/{badgeId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear/Actualizar/Eliminar: Admin o docente
+      allow create, update, delete: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: USER_BADGES
+    // ============================================
+    match /user_badges/{userBadgeId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear: Admin o docente
+      allow create: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Actualizar/Eliminar: Solo admin
+      allow update, delete: if request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: NOTIFICATIONS
+    // ============================================
+    match /notifications/{notificationId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear: Admin o docente
+      allow create: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Actualizar/Eliminar: El propio usuario o admin
+      allow update, delete: if request.auth != null;
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: CLASS_SESSIONS (Sesiones con QR)
+    // ============================================
+    match /class_sessions/{sessionId} {
+      // Lectura: Todos los autenticados
+      allow read: if request.auth != null;
+      
+      // Crear/Actualizar: Admin o docente del curso
+      allow create, update: if request.auth != null && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Eliminar: Solo admin
+      allow delete: if request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: ATTENDANCE_RECORDS (Asistencias)
+    // ============================================
+    match /attendance_records/{attendanceId} {
+      // Lectura: Estudiante (sus propias) o docentes/admin
+      allow read: if request.auth != null && (
+        resource.data.student_id == request.auth.uid ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Crear: Estudiante (su propia asistencia)
+      allow create: if request.auth != null &&
+        request.resource.data.student_id == request.auth.uid;
+      
+      // Actualizar/Eliminar: Solo admin
+      allow update, delete: if request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: SOFT_SKILLS_XP (XP acumulado)
+    // ============================================
+    match /soft_skills_xp/{xpId} {
+      // Lectura: Estudiante (su propio) o docentes/admin
+      allow read: if request.auth != null && (
+        resource.data.student_id == request.auth.uid ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Crear/Actualizar: Sistema (automático) o docentes (manual)
+      allow create, update: if request.auth != null && (
+        request.resource.data.student_id == request.auth.uid ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Eliminar: Solo admin
+      allow delete: if request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    
+    // ============================================
+    // COLECCIÓN: SOFT_SKILLS_LOG (Historial)
+    // ============================================
+    match /soft_skills_log/{logId} {
+      // Lectura: Estudiante (su propio) o docentes/admin
+      allow read: if request.auth != null && (
+        resource.data.student_id == request.auth.uid ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Crear: Sistema (automático) o docentes (manual)
+      allow create: if request.auth != null && (
+        request.resource.data.student_id == request.auth.uid ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente'
+      );
+      
+      // Actualizar/Eliminar: Solo admin
+      allow update, delete: if request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    
+    // ============================================
+    // BLOQUEAR TODO LO DEMÁS
+    // ============================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

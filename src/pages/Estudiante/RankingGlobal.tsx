@@ -81,19 +81,12 @@ export default function EstudianteRankingGlobal() {
 
     try {
       setLoading(true);
-      
-      // ✅ SPRINT 1+3: Paralelo + filtrado en Firestore + caché 5 min de cursos del mundo
-      const [enrolledCourseIds, allWorldCourses] = await Promise.all([
-        enrollmentService.getUserCourseIds(currentUser.uid),
-        cachedFetch(`courses_world_${userProfile.world_id}`, CACHE_TTL.CONTENT, () => courseService.getByWorldId(userProfile.world_id!))
-      ]);
-      const worldCourses = allWorldCourses.filter(c => enrolledCourseIds.includes(c.id));
-      
-      setEnrolledCourses(worldCourses);
+      const courses = await courseService.getEnrolledByUserId(currentUser.uid);
+      setEnrolledCourses(courses);
       
       // Auto-select first course
-      if (worldCourses.length > 0) {
-        setSelectedCourseId(worldCourses[0].id);
+      if (courses.length > 0) {
+        setSelectedCourseId(courses[0].id);
       } else {
         setLoading(false);
       }

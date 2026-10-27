@@ -3,6 +3,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Save } from 'lucide-react';
 import { courseService } from '../../services/course.service';
 import { useAuth } from '../../hooks/useAuth';
+import CourseModuleSettings from '../../components/Courses/CourseModuleSettings';
+import { DEFAULT_COURSE_MODULES, normalizeCourseModules } from '../../constants/courseModules';
+import { worldMembershipService } from '../../services/world-membership.service';
+import { worldService } from '../../services/world.service';
+import type { World } from '../../types/world.types';
 
 export default function CursoForm() {
   const navigate = useNavigate();
@@ -13,26 +18,49 @@ export default function CursoForm() {
   const [formData, setFormData] = useState({
     name: '',
     description: '',
-    is_active: true
+    is_active: true,
+    modules: DEFAULT_COURSE_MODULES
   });
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(isEditing);
+  const [worlds, setWorlds] = useState<World[]>([]);
+  const [worldId, setWorldId] = useState('');
 
   useEffect(() => {
+    if (userProfile?.id) {
+      void loadWorlds(userProfile.id);
+    }
     if (isEditing && id) {
       loadCourse(id);
     }
-  }, [id, isEditing]);
+  }, [id, isEditing, userProfile?.id]);
+
+  const loadWorlds = async (userId: string) => {
+    try {
+      const memberships = await worldMembershipService.getByUserId(userId);
+      const activeWorlds = await Promise.all(
+        memberships
+          .filter(membership => membership.role === 'docente' && membership.is_active)
+          .map(membership => worldService.getById(membership.world_id))
+      );
+      setWorlds(activeWorlds.filter((world): world is World => world !== null && world.is_active));
+    } catch (error) {
+      console.error('Error loading docente worlds:', error);
+      alert('No se pudieron cargar tus mundos. Verifica tu acceso e inténtalo de nuevo.');
+    }
+  };
 
   const loadCourse = async (courseId: string) => {
     try {
       setLoadingData(true);
       const course = await courseService.getById(courseId);
       if (course) {
+        setWorldId(course.world_id);
         setFormData({
           name: course.name,
           description: course.description || '',
-          is_active: course.is_active
+          is_active: course.is_active,
+          modules: normalizeCourseModules(course.modules)
         });
       }
     } catch (error) {
@@ -51,8 +79,8 @@ export default function CursoForm() {
       return;
     }
 
-    if (!userProfile?.id || !userProfile?.world_id) {
-      alert('Error: No se pudo obtener la información del docente');
+    if (!userProfile?.id || (!isEditing && !worldId)) {
+      alert('Selecciona un mundo activo donde tengas acceso como docente.');
       return;
     }
 
@@ -63,11 +91,12 @@ export default function CursoForm() {
         await courseService.update(id, formData);
       } else {
         await courseService.create({
-          world_id: userProfile.world_id,
+          world_id: worldId,
           docente_id: userProfile.id,
           name: formData.name,
           description: formData.description,
-          is_active: formData.is_active
+          is_active: formData.is_active,
+          modules: formData.modules
         });
       }
       
@@ -107,6 +136,31 @@ export default function CursoForm() {
           </p>
         </div>
       </div>
+
+      {!isEditing && (
+        <div>
+          <label htmlFor="course-world" className="mb-2 block text-sm font-medium text-gray-700">
+            Mundo del curso <span className="text-red-500">*</span>
+          </label>
+          <select
+            id="course-world"
+            required
+            value={worldId}
+            onChange={event => setWorldId(event.target.value)}
+            className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:border-transparent focus:ring-2 focus:ring-primary-500"
+          >
+            <option value="">Selecciona un mundo</option>
+            {worlds.map(world => (
+              <option key={world.id} value={world.id}>{world.name}</option>
+            ))}
+          </select>
+          {worlds.length === 0 && (
+            <p className="mt-1 text-sm text-amber-700">
+              No tienes membresía activa de docente en ningún mundo. Solicita una invitación a Admin.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Form */}
       <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 space-y-6">
@@ -165,6 +219,11 @@ export default function CursoForm() {
             </p>
           </div>
         </div>
+
+        <CourseModuleSettings
+          value={formData.modules}
+          onChange={modules => setFormData({ ...formData, modules })}
+        />
 
         {/* Actions */}
         <div className="flex items-center justify-end space-x-3 pt-4 border-t border-gray-200">

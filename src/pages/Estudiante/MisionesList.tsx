@@ -23,7 +23,6 @@ import { taskService } from '../../services/task.service';
 import { progressService } from '../../services/progress.service';
 import { courseService } from '../../services/course.service';
 import { userService } from '../../services/user.service';
-import { enrollmentService } from '../../services/enrollment.service';
 import { stageService } from '../../services/stage.service';
 import type { Mission } from '../../types/mission.types';
 import type { Course } from '../../types/course.types';
@@ -91,15 +90,8 @@ export default function EstudianteMisionesList() {
       console.log('👤 MisionesList: Datos del usuario:', userData);
 
       // Load only enrolled courses - solo cursos donde el estudiante está inscrito
-      const enrolledCourseIds = await enrollmentService.getUserCourseIds(currentUser.uid);
-      console.log('📝 MisionesList: Cursos inscritos (IDs):', enrolledCourseIds);
-      
-      const allCourses = await courseService.getAll();
-      console.log('📚 MisionesList: Total de cursos:', allCourses.length);
-      
-      const worldCourses = allCourses.filter(c => 
-        c.world_id === userData.world_id && enrolledCourseIds.includes(c.id)
-      );
+      const worldCourses = (await courseService.getEnrolledByUserId(currentUser.uid))
+        .filter(course => course.world_id === userData.world_id);
       console.log('🌍 MisionesList: Cursos inscritos del mundo:', worldCourses.length, worldCourses);
       
       // Guardar cursos inscritos para el selector

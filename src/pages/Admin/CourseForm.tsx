@@ -4,8 +4,11 @@ import { ArrowLeft, Save, Users, Globe } from 'lucide-react';
 import { courseService } from '../../services/course.service';
 import { userService } from '../../services/user.service';
 import { worldService } from '../../services/world.service';
+import { worldMembershipService } from '../../services/world-membership.service';
 import type { User } from '../../types/user.types';
 import type { World } from '../../types/world.types';
+import CourseModuleSettings from '../../components/Courses/CourseModuleSettings';
+import { DEFAULT_COURSE_MODULES, normalizeCourseModules } from '../../constants/courseModules';
 
 export default function AdminCourseForm() {
   const navigate = useNavigate();
@@ -14,12 +17,14 @@ export default function AdminCourseForm() {
 
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
+  const [dataError, setDataError] = useState('');
   const [formData, setFormData] = useState({
     name: '',
     description: '',
     world_id: '',
     docente_id: '',
-    is_active: true
+    is_active: true,
+    modules: DEFAULT_COURSE_MODULES
   });
 
   const [worlds, setWorlds] = useState<World[]>([]);
@@ -32,20 +37,38 @@ export default function AdminCourseForm() {
   }, [id]);
 
   useEffect(() => {
-    // Filter docentes by selected world
-    if (formData.world_id) {
-      const docentes = allDocentes.filter(d => d.world_id === formData.world_id);
-      setFilteredDocentes(docentes);
-      
-      // Reset docente_id if current docente is not in the filtered list
-      if (formData.docente_id && !docentes.find(d => d.id === formData.docente_id)) {
-        setFormData(prev => ({ ...prev, docente_id: '' }));
-      }
-    } else {
+    if (loadingData) return;
+    if (!formData.world_id) {
       setFilteredDocentes([]);
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.world_id, allDocentes]);
+
+    let active = true;
+    const loadWorldDocentes = async () => {
+      try {
+        setDataError('');
+        const memberships = await worldMembershipService.getByWorldId(formData.world_id);
+        const activeTeacherIds = new Set(memberships
+          .filter(membership => membership.role === 'docente' && membership.is_active)
+          .map(membership => membership.user_id));
+        const docentes = allDocentes.filter(docente =>
+          activeTeacherIds.has(docente.id) || docente.world_id === formData.world_id
+        );
+        if (!active) return;
+        setFilteredDocentes(docentes);
+        if (formData.docente_id && !docentes.some(docente => docente.id === formData.docente_id)) {
+          setFormData(previous => ({ ...previous, docente_id: '' }));
+        }
+      } catch (error) {
+        console.error('Error loading docentes for world:', error);
+        if (active) setDataError('No se pudieron cargar los docentes con acceso a este mundo.');
+      }
+    };
+    void loadWorldDocentes();
+    return () => {
+      active = false;
+    };
+  }, [allDocentes, formData.docente_id, formData.world_id, loadingData]);
 
   const loadInitialData = async () => {
     try {
@@ -72,7 +95,8 @@ export default function AdminCourseForm() {
             description: course.description || '',
             world_id: course.world_id,
             docente_id: course.docente_id,
-            is_active: course.is_active
+            is_active: course.is_active,
+            modules: normalizeCourseModules(course.modules)
           });
         } else {
           alert('Curso no encontrado');
@@ -117,9 +141,20 @@ export default function AdminCourseForm() {
           is_active: formData.is_active,
           // @ts-expect-error - Allow updating docente_id from admin
           docente_id: formData.docente_id,
-          world_id: formData.world_id
+          world_id: formData.world_id,
+          modules: formData.modules
         });
         alert('Curso actualizado exitosamente');
+      } else {
+        await courseService.create({
+          world_id: formData.world_id,
+          docente_id: formData.docente_id,
+          name: formData.name,
+          description: formData.description,
+          is_active: formData.is_active,
+          modules: formData.modules
+        });
+        alert('Curso creado exitosamente');
       }
 
       navigate('/admin/cursos');
@@ -154,13 +189,14 @@ export default function AdminCourseForm() {
             {isEditing ? 'Editar Curso' : 'Nuevo Curso'}
           </h1>
           <p className="text-gray-600 mt-2">
-            {isEditing ? 'Actualiza la información y reasigna el docente' : 'Este módulo es solo para edición'}
+            {isEditing ? 'Actualiza la información y reasigna el docente' : 'Configura un nuevo curso y sus módulos'}
           </p>
         </div>
       </div>
 
       {/* Form */}
       <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 space-y-6">
+        {dataError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{dataError}</p>}
         {/* Selección de mundo */}
         <div>
           <label htmlFor="world_id" className="block text-sm font-medium text-gray-700 mb-2">
@@ -247,6 +283,11 @@ export default function AdminCourseForm() {
             placeholder="Describe el curso y sus objetivos..."
           />
         </div>
+
+        <CourseModuleSettings
+          value={formData.modules}
+          onChange={modules => setFormData({ ...formData, modules })}
+        />
 
         {/* Active Status */}
         <div className="flex items-start space-x-3">

@@ -1,6 +1,9 @@
 import { Link, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
+import { courseService } from '../../services/course.service';
+import { DEFAULT_COURSE_MODULES, isCourseModuleEnabled } from '../../constants/courseModules';
+import type { CourseModules } from '../../types/course.types';
 import { 
   Home, 
   Globe, 
@@ -10,7 +13,10 @@ import {
   Trophy,
   Clock,
   Flame,
-  Shield
+  Shield,
+  GraduationCap,
+  MailPlus,
+  QrCode
 } from 'lucide-react';
 import logo from '../../assets/isotipo.png';
 
@@ -21,7 +27,60 @@ interface SidebarProps {
 
 const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
   const location = useLocation();
-  const { isAdmin, isDocente, isEstudiante } = useAuth();
+  const { user, isAdmin, isDocente, isEstudiante } = useAuth();
+  const [availableModules, setAvailableModules] =
+    useState<CourseModules>(DEFAULT_COURSE_MODULES);
+
+  useEffect(() => {
+    let active = true;
+    const loadModules = async () => {
+      if (isAdmin) {
+        setAvailableModules(DEFAULT_COURSE_MODULES);
+        return;
+      }
+      if (!user || (!isDocente && !isEstudiante)) {
+        setAvailableModules({
+          rankings: false,
+          qrAttendance: false,
+          softSkills: false,
+          justifications: false,
+          teams: false,
+          gaming: false
+        });
+        return;
+      }
+
+      try {
+        const courses = isDocente
+          ? await courseService.getByDocenteId(user.uid)
+          : await courseService.getEnrolledByUserId(user.uid);
+        if (!active) return;
+        setAvailableModules({
+          rankings: courses.some(course => isCourseModuleEnabled(course.modules, 'rankings')),
+          qrAttendance: courses.some(course => isCourseModuleEnabled(course.modules, 'qrAttendance')),
+          softSkills: courses.some(course => isCourseModuleEnabled(course.modules, 'softSkills')),
+          justifications: courses.some(course => isCourseModuleEnabled(course.modules, 'justifications')),
+          teams: courses.some(course => isCourseModuleEnabled(course.modules, 'teams')),
+          gaming: courses.some(course => isCourseModuleEnabled(course.modules, 'gaming'))
+        });
+      } catch (error) {
+        console.error('Error loading course modules for navigation:', error);
+        if (active) {
+          setAvailableModules({
+            rankings: false,
+            qrAttendance: false,
+            softSkills: false,
+            justifications: false,
+            teams: false,
+            gaming: false
+          });
+        }
+      }
+    };
+
+    void loadModules();
+    return () => { active = false; };
+  }, [isAdmin, isDocente, isEstudiante, user]);
 
   const isActive = (path: string) => {
     return location.pathname === path || location.pathname.startsWith(path + '/');
@@ -54,6 +113,8 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
         { title: 'Dashboard', icon: Home, path: '/admin/dashboard' },
         { title: 'Mundos', icon: Globe, path: '/admin/worlds' },
         { title: 'Docentes', icon: Users, path: '/admin/docentes' },
+        { title: 'Estudiantes', icon: GraduationCap, path: '/admin/estudiantes' },
+        { title: 'Invitaciones', icon: MailPlus, path: '/admin/invitaciones' },
         { title: 'Cursos', icon: BookOpen, path: '/admin/cursos' },
         { title: 'Pendientes', icon: Clock, path: '/admin/docentes-pendientes' },
       ];
@@ -63,6 +124,7 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
       return [
         { title: 'Dashboard', icon: Home, path: '/docente/dashboard' },
         { title: 'Cursos', icon: BookOpen, path: '/docente/cursos' },
+        { title: 'Invitaciones', icon: MailPlus, path: '/docente/invitaciones' },
         { title: 'Misiones', icon: Target, path: '/docente/misiones' },
       ];
     }
@@ -72,11 +134,11 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
         { title: 'Dashboard', icon: Home, path: '/estudiante/dashboard' },
         { title: 'Cursos', icon: BookOpen, path: '/estudiante/cursos' },
         { title: 'Misiones', icon: Target, path: '/estudiante/misiones' },
-        { title: 'Rankings', icon: Trophy, path: '/estudiante/ranking' },
+        { title: 'Rankings', icon: Trophy, path: '/estudiante/ranking', module: 'rankings' as const },
+        { title: 'Asistencia QR', icon: QrCode, path: '/estudiante/qr-scanner', module: 'qrAttendance' as const },
         { title: 'Bitácora', icon: Flame, path: '/estudiante/bitacora' },
-        { title: 'Justificaciones', icon: Shield, path: '/estudiante/mis-justificaciones' },
-        // TODO: Reactivar cuando esté listo
-        // { title: 'Sindicatos', icon: Users, path: '/estudiante/sindicatos' },
+        { title: 'Justificaciones', icon: Shield, path: '/estudiante/mis-justificaciones', module: 'justifications' as const },
+        { title: 'Teams', icon: Users, path: '/estudiante/sindicatos', module: 'teams' as const },
         // { title: 'Badges', icon: Award, path: '/estudiante/badges' },
       ];
     }
@@ -133,7 +195,7 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
 
         {/* Navigation */}
         <nav aria-label="Secciones" className="flex-1 overflow-y-auto p-4 space-y-1">
-          {menuItems.map((item) => {
+          {menuItems.filter(item => item.module === undefined || availableModules[item.module]).map((item) => {
             const Icon = item.icon;
             return (
               <Link

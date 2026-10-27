@@ -21,6 +21,7 @@ import { StagesList } from './StagesList';
 import { auth } from '../../config/firebase';
 import type { Course } from '../../types/course.types';
 import type { Mission } from '../../types/mission.types';
+import { isCourseModuleEnabled } from '../../constants/courseModules';
 
 export default function CursoDetail() {
   const { id } = useParams();
@@ -125,10 +126,11 @@ export default function CursoDetail() {
             <span>Editar</span>
           </button>
           <button
-            onClick={() => navigate(`/docente/cursos/${id}/configuracion`)}
-            className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+            onClick={() => navigate(`/docente/cursos/${id}/editar`)}
+            className="flex items-center gap-2 px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
           >
             <Settings className="w-5 h-5" />
+            <span>Configurar módulos</span>
           </button>
         </div>
       </div>
@@ -159,7 +161,7 @@ export default function CursoDetail() {
           </div>
         </div>
 
-        <div className="bg-white rounded-lg shadow p-6">
+        {isCourseModuleEnabled(course.modules, 'teams') && <div className="bg-white rounded-lg shadow p-6">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-gray-600 mb-1">Sindicatos</p>
@@ -169,7 +171,7 @@ export default function CursoDetail() {
               <Users className="w-6 h-6 text-orange-600" />
             </div>
           </div>
-        </div>
+        </div>}
 
         <div className="bg-white rounded-lg shadow p-6">
           <div className="flex items-center justify-between">
@@ -256,23 +258,23 @@ export default function CursoDetail() {
                 <p className="text-sm text-primary-100">Nueva aventura</p>
               </button>
               
-              <button
+              {isCourseModuleEnabled(course.modules, 'qrAttendance') && <button
                 onClick={() => navigate(`/docente/cursos/${id}/sesiones`)}
                 className="p-4 bg-linear-to-br from-green-500 to-green-600 text-white rounded-lg hover:shadow-lg transition-shadow text-left"
               >
                 <QrCode className="w-6 h-6 mb-2" />
                 <h3 className="font-semibold mb-1">Sesiones QR</h3>
                 <p className="text-sm text-green-100">Control de asistencia</p>
-              </button>
+              </button>}
               
-              <button
+              {isCourseModuleEnabled(course.modules, 'softSkills') && <button
                 onClick={() => navigate(`/docente/cursos/${id}/soft-skills`)}
                 className="p-4 bg-linear-to-br from-purple-500 to-purple-600 text-white rounded-lg hover:shadow-lg transition-shadow text-left"
               >
                 <Lightbulb className="w-6 h-6 mb-2" />
                 <h3 className="font-semibold mb-1">Soft Skills</h3>
                 <p className="text-sm text-purple-100">XP Manual</p>
-              </button>
+              </button>}
               
               <button
                 onClick={() => navigate(`/docente/cursos/${id}/monitoreo`)}
@@ -310,14 +312,14 @@ export default function CursoDetail() {
                 <p className="text-sm text-orange-100">Misiones diarias</p>
               </button>
 
-              <button
+              {isCourseModuleEnabled(course.modules, 'justifications') && <button
                 onClick={() => navigate(`/docente/cursos/${id}/justificaciones`)}
                 className="p-4 bg-linear-to-br from-indigo-500 to-indigo-600 text-white rounded-lg hover:shadow-lg transition-shadow text-left"
               >
                 <Award className="w-6 h-6 mb-2" />
                 <h3 className="font-semibold mb-1">Justificaciones</h3>
                 <p className="text-sm text-indigo-100">Ausencias justificadas</p>
-              </button>
+              </button>}
             </div>
           </div>
         </div>

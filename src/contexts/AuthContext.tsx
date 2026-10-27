@@ -2,7 +2,6 @@ import { createContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { 
-  createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
   GoogleAuthProvider,
@@ -13,17 +12,6 @@ import { auth } from '../config/firebase';
 import type { User, UserRole } from '../types/user.types';
 import { userService } from '../services/user.service';
 
-interface VerificationData {
-  employee_id?: string;
-  phone?: string;
-  notes?: string;
-}
-
-interface SignupResult {
-  success: boolean;
-  needsApproval?: boolean;
-}
-
 interface AuthContextType {
   user: FirebaseUser | null;
   userProfile: User | null;
@@ -31,14 +19,6 @@ interface AuthContextType {
   worldId: string | null;
   loading: boolean;
   loadingProfile: boolean;
-  signup: (
-    email: string, 
-    password: string, 
-    name: string, 
-    role: UserRole, 
-    world_id: string,
-    verificationData?: VerificationData
-  ) => Promise<SignupResult>;
   login: (email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
@@ -46,7 +26,7 @@ interface AuthContextType {
   isAdmin: boolean;
   isDocente: boolean;
   isEstudiante: boolean;
-  refreshUserProfile: () => Promise<void>;
+  refreshUserProfile: (userId?: string) => Promise<void>;
 }
 
 // The context is exported for consumers throughout the app, not for Fast Refresh.
@@ -64,21 +44,22 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [loadingProfile, setLoadingProfile] = useState(false);
 
   // Refresh user profile from Firestore
-  const refreshUserProfile = async () => {
-    if (!user?.uid) {
+  const refreshUserProfile = async (requestedUserId?: string) => {
+    const userId = requestedUserId ?? user?.uid;
+    if (!userId) {
       setUserProfile(null);
       setLoadingProfile(false);
       return;
     }
 
     // Si ya estamos cargando, no hacer nada para evitar múltiples cargas
-    if (loadingProfile) {
+    if (loadingProfile && !requestedUserId) {
       return;
     }
 
     try {
       setLoadingProfile(true);
-      const profile = await userService.getById(user.uid);
+      const profile = await userService.getById(userId);
       if (profile) {
         setUserProfile(profile);
       } else {
@@ -113,49 +94,6 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  const signup = async (
-    email: string, 
-    password: string, 
-    name: string, 
-    role: UserRole, 
-    world_id: string,
-    verificationData?: VerificationData
-  ): Promise<SignupResult> => {
-    // Create Firebase Auth user
-    const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-    
-    // Determine if user needs approval (docentes)
-    const needsApproval = role === 'docente';
-    
-    // Create Firestore user profile
-    try {
-      const userData = {
-        email,
-        name,
-        role,
-        world_id,
-        is_active: !needsApproval, // false for docentes, true for estudiantes
-        verification_status: needsApproval ? ('pending' as const) : undefined,
-        verification_data: needsApproval ? verificationData : undefined,
-      };
-      
-      await userService.create(userCredential.user.uid, userData);
-      
-      // Refresh the profile to update context
-      await refreshUserProfile();
-      
-      return {
-        success: true,
-        needsApproval
-      };
-    } catch (error) {
-      console.error('❌ AuthContext: Error creando perfil', error);
-      // If profile creation fails, delete the auth user to maintain consistency
-      await userCredential.user.delete();
-      throw new Error('Error al crear el perfil de usuario. Intenta nuevamente.');
-    }
-  };
-
   const login = async (email: string, password: string) => {
     await signInWithEmailAndPassword(auth, email, password);
   };
@@ -181,7 +119,6 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     worldId: userProfile?.world_id || null,
     loading,
     loadingProfile,
-    signup,
     login,
     loginWithGoogle,
     logout,

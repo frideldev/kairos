@@ -69,11 +69,11 @@ export default function DocentesList() {
           <p className="text-gray-600 mt-2">Gestiona los profesores del sistema</p>
         </div>
         <button
-          onClick={() => navigate('/admin/docentes/new')}
+          onClick={() => navigate('/admin/invitaciones?role=docente')}
           className="flex items-center space-x-2 bg-primary-500 text-white px-4 py-2 rounded-lg hover:bg-primary-600 transition-colors"
         >
           <Plus className="w-5 h-5" />
-          <span>Nuevo Docente</span>
+          <span>Invitar Docente</span>
         </button>
       </div>
 
@@ -84,10 +84,10 @@ export default function DocentesList() {
           <h3 className="text-lg font-semibold text-gray-900 mb-2">No hay docentes</h3>
           <p className="text-gray-600 mb-6">Comienza agregando tu primer docente</p>
           <button
-            onClick={() => navigate('/admin/docentes/new')}
+            onClick={() => navigate('/admin/invitaciones?role=docente')}
             className="bg-primary-500 text-white px-6 py-2 rounded-lg hover:bg-primary-600 transition-colors"
           >
-            Agregar Docente
+            Invitar Docente
           </button>
         </div>
       ) : (

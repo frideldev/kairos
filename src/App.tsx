@@ -20,6 +20,9 @@ import DocenteForm from './pages/Admin/DocenteForm';
 import DocentesPendientes from './pages/Admin/DocentesPendientes';
 import AdminCoursesList from './pages/Admin/CoursesList';
 import AdminCourseForm from './pages/Admin/CourseForm';
+import AdminStudents from './pages/Admin/Students';
+import Invitations from './pages/Invitations';
+import InvitationAccept from './pages/InvitationAccept';
 
 // Docente Pages
 import DocenteDashboard from './pages/Docente/Dashboard';
@@ -55,7 +58,18 @@ import BitacoraPage from './pages/Estudiante/Bitacora';
 import MisJustificaciones from './pages/Estudiante/MisJustificaciones';
 import JustificacionesPanel from './pages/Docente/JustificacionesPanel';
 import BitacoraPanel from './pages/Docente/BitacoraPanel';
+import CourseModuleGate from './components/Courses/CourseModuleGate';
 import { NotificationProvider } from './contexts/NotificationContext';
+
+function AdminOnlyRoute() {
+  const { isAdmin } = useAuth();
+  return isAdmin ? <Outlet /> : <Navigate to="/dashboard" replace />;
+}
+
+function DocenteOnlyRoute() {
+  const { isDocente } = useAuth();
+  return isDocente ? <Outlet /> : <Navigate to="/dashboard" replace />;
+}
 
 function RootRoute() {
   const { user, loading } = useAuth();
@@ -85,6 +99,7 @@ function App() {
           {/* Public Routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/invitacion/:token" element={<InvitationAccept />} />
           <Route path="/complete-profile" element={
             <PrivateRoute requireProfile={false}>
               <CompleteProfile />
@@ -104,7 +119,7 @@ function App() {
             <Route path="dashboard" element={<Dashboard />} />
             
             {/* Admin Routes */}
-            <Route path="admin">
+            <Route path="admin" element={<AdminOnlyRoute />}>
               <Route path="dashboard" element={<AdminDashboard />} />
               <Route path="worlds" element={<WorldsList />} />
               <Route path="worlds/new" element={<WorldForm />} />
@@ -113,18 +128,25 @@ function App() {
               <Route path="docentes/new" element={<DocenteForm />} />
               <Route path="docentes/:id/edit" element={<DocenteForm />} />
               <Route path="docentes-pendientes" element={<DocentesPendientes />} />
+              <Route path="estudiantes" element={<AdminStudents />} />
+              <Route path="invitaciones" element={<Invitations />} />
               <Route path="cursos" element={<AdminCoursesList />} />
               <Route path="cursos/:id/edit" element={<AdminCourseForm />} />
             </Route>
 
             {/* Docente Routes */}
-            <Route path="docente">
+            <Route path="docente" element={<DocenteOnlyRoute />}>
+              <Route path="invitaciones" element={<Invitations />} />
               <Route path="dashboard" element={<DocenteDashboard />} />
               <Route path="cursos" element={<CursosList />} />
               <Route path="cursos/nuevo" element={<CursoForm />} />
               <Route path="cursos/:id" element={<CursoDetail />} />
-              <Route path="cursos/:courseId/sesiones" element={<SessionManagement />} />
-              <Route path="cursos/:courseId/soft-skills" element={<ManualXPGrant />} />
+              <Route path="cursos/:courseId/sesiones" element={
+                <CourseModuleGate module="qrAttendance"><SessionManagement /></CourseModuleGate>
+              } />
+              <Route path="cursos/:courseId/soft-skills" element={
+                <CourseModuleGate module="softSkills"><ManualXPGrant /></CourseModuleGate>
+              } />
               <Route path="cursos/:id/editar" element={<CursoForm />} />
               <Route path="cursos/:courseId/estudiantes" element={<CourseStudents />} />
               <Route path="misiones" element={<AllMissions />} />
@@ -133,30 +155,48 @@ function App() {
               <Route path="cursos/:courseId/misiones/:id/editar" element={<MissionForm />} />
               <Route path="cursos/:id/monitoreo" element={<Monitoreo />} />
               <Route path="cursos/:id/recompensas-misiones" element={<RecompensasMisiones />} />
-              <Route path="cursos/:id/syndicates" element={<SyndicatesManagement />} />
+              <Route path="cursos/:id/syndicates" element={
+                <CourseModuleGate module="teams"><SyndicatesManagement /></CourseModuleGate>
+              } />
               <Route path="misiones/:id" element={<MissionDetail />} />
-              <Route path="cursos/:courseId/justificaciones" element={<JustificacionesPanel />} />
+              <Route path="cursos/:courseId/justificaciones" element={
+                <CourseModuleGate module="justifications"><JustificacionesPanel /></CourseModuleGate>
+              } />
               <Route path="cursos/:courseId/bitacora" element={<BitacoraPanel />} />
             </Route>
 
             {/* Estudiante Routes */}
             <Route path="estudiante">
-              <Route path="cursos/:courseId/soft-skills" element={<SoftSkillsDashboard />} />
-              <Route path="qr-scanner" element={<QRScanner />} />
+              <Route path="cursos/:courseId/soft-skills" element={
+                <CourseModuleGate module="softSkills"><SoftSkillsDashboard /></CourseModuleGate>
+              } />
+              <Route path="qr-scanner" element={
+                <CourseModuleGate module="qrAttendance"><QRScanner /></CourseModuleGate>
+              } />
               <Route path="dashboard" element={<EstudianteDashboard />} />
               <Route path="perfil" element={<EstudianteProfile />} />
               <Route path="cursos" element={<CursosDisponibles />} />
               <Route path="cursos/:id" element={<EstudianteCursoDetail />} />
               <Route path="misiones" element={<EstudianteMisionesList />} />
               <Route path="misiones/:id" element={<EstudianteMisionDetail />} />
-              <Route path="ranking" element={<EstudianteRankingGlobal />} />
-              <Route path="ranking/curso/:id" element={<EstudianteRankingCurso />} />
-              <Route path="sindicatos" element={<SindicatosDisponibles />} />
-              <Route path="sindicato" element={<MiSindicato />} />
+              <Route path="ranking" element={
+                <CourseModuleGate module="rankings"><EstudianteRankingGlobal /></CourseModuleGate>
+              } />
+              <Route path="ranking/curso/:id" element={
+                <CourseModuleGate module="rankings"><EstudianteRankingCurso /></CourseModuleGate>
+              } />
+              <Route path="sindicatos" element={
+                <CourseModuleGate module="teams"><SindicatosDisponibles /></CourseModuleGate>
+              } />
+              <Route path="sindicato" element={
+                <CourseModuleGate module="teams"><MiSindicato /></CourseModuleGate>
+              } />
               <Route path="badges" element={<Badges />} />
               <Route path="bitacora" element={<BitacoraPage />} />
               <Route path="bitacora/:courseId" element={<BitacoraPage />} />
-              <Route path="mis-justificaciones" element={<MisJustificaciones />} />
+              <Route path="mis-justificaciones" element={
+                <CourseModuleGate module="justifications"><MisJustificaciones /></CourseModuleGate>
+              } />
             </Route>
             </Route>
           </Route>

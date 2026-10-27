@@ -108,12 +108,11 @@ export const enrollmentService = {
 
   // Get all enrollments for a course
   async getCourseEnrollments(courseId: string): Promise<Enrollment[]> {
-    const q = query(
+    const querySnapshot = await getDocs(query(
       enrollmentsCollection,
       where('course_id', '==', courseId),
       where('is_active', '==', true)
-    );
-    const querySnapshot = await getDocs(q);
+    ));
     const legacy = querySnapshot.docs.map(enrollment => ({
       id: enrollment.id,
       ...enrollment.data()
@@ -121,15 +120,22 @@ export const enrollmentService = {
     return this.deduplicate(legacy);
   },
 
+  async getCourseRosterEnrollments(courseId: string): Promise<Enrollment[]> {
+    return this.getCourseEnrollments(courseId);
+  },
+
   deduplicate(enrollments: Enrollment[]): Enrollment[] {
-    const byUser = new Map<string, Enrollment>();
+    const byUserAndCourse = new Map<string, Enrollment>();
     for (const enrollment of enrollments) {
-      const existing = byUser.get(enrollment.user_id);
-      if (!existing || enrollment.id === enrollment.course_id) {
-        byUser.set(enrollment.user_id, enrollment);
+      const key = `${enrollment.user_id}/${enrollment.course_id}`;
+      const existing = byUserAndCourse.get(key);
+      const isCanonical = enrollment.id === enrollment.course_id;
+      const existingIsCanonical = existing?.id === existing?.course_id;
+      if (!existing || (isCanonical && !existingIsCanonical)) {
+        byUserAndCourse.set(key, enrollment);
       }
     }
-    return [...byUser.values()];
+    return [...byUserAndCourse.values()];
   },
 
   // Count students in a course

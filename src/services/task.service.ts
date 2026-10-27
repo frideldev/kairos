@@ -112,44 +112,19 @@ export const taskService = {
     return result;
   },
 
-  // Get all tasks for multiple missions (batch optimized) - NUEVO
+  // Get tasks per mission so Firestore rules can verify each parent mission.
   async getByMissionIds(missionIds: string[]): Promise<Map<string, Task[]>> {
     const result = new Map<string, Task[]>();
     
     if (missionIds.length === 0) return result;
 
-    // Initialize empty arrays for all mission IDs
-    missionIds.forEach(id => result.set(id, []));
-
-    // Firestore 'in' operator supports max 30 items per query
-    const chunkSize = 30;
-    const chunks: string[][] = [];
-    
-    for (let i = 0; i < missionIds.length; i += chunkSize) {
-      chunks.push(missionIds.slice(i, i + chunkSize));
-    }
-
-    // Execute all chunk queries in parallel
-    const queryPromises = chunks.map(chunk => {
-      const q = query(
-        tasksCollection,
-        where('mission_id', 'in', chunk),
-        orderBy('order', 'asc')
-      );
-      return getDocs(q);
-    });
-
-    const snapshots = await Promise.all(queryPromises);
-    
-    // Group tasks by mission_id
-    snapshots.forEach(snapshot => {
-      snapshot.docs.forEach(docSnap => {
-        const task = { id: docSnap.id, ...docSnap.data() } as Task;
-        const missionTasks = result.get(task.mission_id) || [];
-        missionTasks.push(task);
-        result.set(task.mission_id, missionTasks);
-      });
-    });
+    const missionTasks = await Promise.all(
+      missionIds.map(async missionId => [
+        missionId,
+        await this.getByMissionId(missionId)
+      ] as const)
+    );
+    missionTasks.forEach(([missionId, tasks]) => result.set(missionId, tasks));
 
     return result;
   }

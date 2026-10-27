@@ -4,7 +4,6 @@ import { Target, Filter, Search, Edit, Eye, BookOpen, Calendar, Clock } from 'lu
 import { AuthContext } from '../../contexts/AuthContext';
 import { missionService } from '../../services/mission.service';
 import { courseService } from '../../services/course.service';
-import { userService } from '../../services/user.service';
 import type { Mission } from '../../types/mission.types';
 import type { Course } from '../../types/course.types';
 
@@ -46,20 +45,12 @@ export default function AllMissions() {
     try {
       setLoading(true);
 
-      // Get user data
-      const userData = await userService.getById(currentUser.uid);
-      if (!userData) return;
-
-      // Load all courses from this docente's world
-      const allCourses = await courseService.getAll();
-      const worldCourses = allCourses.filter(
-        c => c.world_id === userData.world_id && c.docente_id === currentUser.uid
-      );
-      setCourses(worldCourses);
+      const assignedCourses = await courseService.getByDocenteId(currentUser.uid);
+      setCourses(assignedCourses);
 
       // Load all missions from all courses
       let allMissions: MissionWithCourse[] = [];
-      for (const course of worldCourses) {
+      for (const course of assignedCourses) {
         const courseMissions = await missionService.getByCourseId(course.id);
         const enrichedMissions = courseMissions.map(m => ({
           ...m,

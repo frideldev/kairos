@@ -19,20 +19,30 @@ service cloud.firestore {
     
     // Verifica que el usuario autenticado es admin
     function isAdmin() {
-      return request.auth != null && 
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      return request.auth != null &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin';
     }
     
     // Verifica que el usuario autenticado es docente
     function isDocente() {
-      return request.auth != null && 
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'docente';
+      return request.auth != null &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'docente';
     }
     
     // Verifica que el usuario autenticado es admin o docente
     function isAdminOrDocente() {
-      return request.auth != null && 
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'docente'];
+      return request.auth != null &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['admin', 'docente'];
+    }
+
+    function hasLegacyNonTeacherAccess() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') != 'docente' &&
+        !courseAccessEnforced();
     }
 
     function isWorldRole(role) {
@@ -49,12 +59,101 @@ service cloud.firestore {
                'user_id', 'world_id', 'role', 'is_active', 'created_at', 'updated_at'
              ]) &&
              data.keys().hasOnly([
-               'user_id', 'world_id', 'role', 'is_active', 'created_at', 'updated_at'
+               'user_id', 'world_id', 'role', 'is_active', 'created_at', 'updated_at',
+               'last_admin_audit_id', 'last_invitation_id'
              ]) &&
              data.user_id == userId &&
              data.world_id == worldId &&
              isWorldRole(data.role) &&
              data.is_active is bool;
+    }
+
+    function hasMatchingAdminAudit(
+      auditId, userId, entityType, entityId, relatedId, isActive
+    ) {
+      let auditPath =
+        /databases/$(database)/documents/student_association_audit/$(auditId);
+      return auditId is string &&
+        existsAfter(auditPath) &&
+        getAfter(auditPath).data.actor_uid == request.auth.uid &&
+        (
+          isAdmin() ||
+          (
+            entityType == 'course_enrollment' &&
+            isDocente() &&
+            isTeacherForCourse(relatedId, request.auth.uid)
+          )
+        ) &&
+        getAfter(auditPath).data.user_id == userId &&
+        getAfter(auditPath).data.entity_type == entityType &&
+        getAfter(auditPath).data.entity_id == entityId &&
+        getAfter(auditPath).data.action == (isActive ? 'activated' : 'deactivated') &&
+        getAfter(auditPath).data.reason is string &&
+        getAfter(auditPath).data.reason.size() >= 3 &&
+        (
+          (
+            entityType == 'world_membership' &&
+            getAfter(auditPath).data.world_id == relatedId
+          ) ||
+          (
+            entityType == 'course_enrollment' &&
+            getAfter(auditPath).data.course_id == relatedId
+          )
+        );
+    }
+
+    function hasStudentWorldAudit(data, userId, worldId) {
+      return data.role != 'estudiante' ||
+        (
+          data.keys().hasAny(['last_admin_audit_id']) &&
+          hasMatchingAdminAudit(
+          data.last_admin_audit_id,
+          userId,
+          'world_membership',
+          worldId + '/' + userId,
+          worldId,
+          data.is_active
+          )
+        );
+    }
+
+    function hasStudentCourseAudit(data, userId, courseId) {
+      return !exists(/databases/$(database)/documents/users/$(userId)) ||
+        get(/databases/$(database)/documents/users/$(userId)).data.role != 'estudiante' ||
+        (
+          data.keys().hasAny(['last_admin_audit_id']) &&
+          hasMatchingAdminAudit(
+          data.last_admin_audit_id,
+          userId,
+          'course_enrollment',
+          userId + '/' + courseId,
+          courseId,
+          data.is_active
+          )
+        );
+    }
+
+    function hasMatchingWorldAuditAfter(entryId, data) {
+      let memberPath =
+        /databases/$(database)/documents/worlds/$(data.world_id)/members/$(data.user_id);
+      return existsAfter(memberPath) &&
+        getAfter(memberPath).data.last_admin_audit_id == entryId &&
+        getAfter(memberPath).data.user_id == data.user_id &&
+        getAfter(memberPath).data.world_id == data.world_id &&
+        getAfter(memberPath).data.role == 'estudiante' &&
+        getAfter(memberPath).data.is_active ==
+          (data.action == 'activated');
+    }
+
+    function hasMatchingCourseAuditAfter(entryId, data) {
+      let membershipPath =
+        /databases/$(database)/documents/course_memberships/$(data.user_id)/courses/$(data.course_id);
+      return existsAfter(membershipPath) &&
+        getAfter(membershipPath).data.last_admin_audit_id == entryId &&
+        getAfter(membershipPath).data.user_id == data.user_id &&
+        getAfter(membershipPath).data.course_id == data.course_id &&
+        getAfter(membershipPath).data.is_active ==
+          (data.action == 'activated');
     }
 
     function profileMatchesMembership(userId, worldId, role, isActive) {
@@ -71,6 +170,65 @@ service cloud.firestore {
              get(configPath).data.enabled == true;
     }
 
+    function validCourseModules(data) {
+      return !('modules' in data) ||
+        (
+          data.modules is map &&
+          data.modules.keys().hasOnly([
+            'rankings', 'qrAttendance', 'softSkills',
+            'justifications', 'teams', 'gaming'
+          ]) &&
+          (!('rankings' in data.modules) || data.modules.rankings is bool) &&
+          (!('qrAttendance' in data.modules) || data.modules.qrAttendance is bool) &&
+          (!('softSkills' in data.modules) || data.modules.softSkills is bool) &&
+          (!('justifications' in data.modules) || data.modules.justifications is bool) &&
+          (!('teams' in data.modules) || data.modules.teams is bool) &&
+          (!('gaming' in data.modules) || data.modules.gaming is bool)
+        );
+    }
+
+    function isCourseModuleEnabled(courseId, moduleName) {
+      let coursePath = /databases/$(database)/documents/courses/$(courseId);
+      return exists(coursePath) &&
+        (
+          !('modules' in get(coursePath).data) ||
+          (
+            get(coursePath).data.modules is map &&
+            (
+              !(moduleName in get(coursePath).data.modules) ||
+              get(coursePath).data.modules[moduleName] == true
+            )
+          )
+        );
+    }
+
+    function isSyndicateModuleEnabled(syndicateId) {
+      let syndicatePath =
+        /databases/$(database)/documents/syndicates/$(syndicateId);
+      return syndicateId is string &&
+        exists(syndicatePath) &&
+        isCourseModuleEnabled(get(syndicatePath).data.course_id, 'teams');
+    }
+
+    function canUpdateSyndicateAssociation(oldData, newData) {
+      return (
+        !('syndicate_id' in oldData) ||
+        oldData.syndicate_id == null ||
+        isSyndicateModuleEnabled(oldData.syndicate_id)
+      ) && (
+        !('syndicate_id' in newData) ||
+        newData.syndicate_id == null ||
+        isSyndicateModuleEnabled(newData.syndicate_id)
+      );
+    }
+
+    function isSessionModuleEnabled(sessionId, moduleName) {
+      let sessionPath = /databases/$(database)/documents/class_sessions/$(sessionId);
+      return sessionId is string &&
+        exists(sessionPath) &&
+        isCourseModuleEnabled(get(sessionPath).data.course_id, moduleName);
+    }
+
     function hasActiveCourseMembership(userId, courseId) {
       let membershipPath =
         /databases/$(database)/documents/course_memberships/$(userId)/courses/$(courseId);
@@ -80,12 +238,187 @@ service cloud.firestore {
              get(membershipPath).data.is_active == true;
     }
 
+    function hasActiveWorldMembership(userId, worldId, role) {
+      let membershipPath =
+        /databases/$(database)/documents/worlds/$(worldId)/members/$(userId);
+      return exists(membershipPath) &&
+        get(membershipPath).data.user_id == userId &&
+        get(membershipPath).data.world_id == worldId &&
+        get(membershipPath).data.role == role &&
+        get(membershipPath).data.is_active == true;
+    }
+
+    function isActiveWorld(worldId) {
+      let worldPath = /databases/$(database)/documents/worlds/$(worldId);
+      return exists(worldPath) && get(worldPath).data.is_active == true;
+    }
+
+    function isTeacherForCourse(courseId, teacherId) {
+      let coursePath = /databases/$(database)/documents/courses/$(courseId);
+      return exists(coursePath) &&
+        get(coursePath).data.docente_id == teacherId;
+    }
+
+    function validInvitationPayload(data) {
+      return data.keys().hasAll([
+        'email', 'role', 'world_id', 'created_by', 'created_at', 'expires_at', 'status'
+        ]) &&
+        data.keys().hasOnly([
+        'email', 'role', 'world_id', 'course_id', 'course_name', 'created_by',
+          'created_at', 'expires_at', 'status', 'accepted_by',
+          'accepted_at', 'revoked_by', 'revoked_at', 'updated_at'
+        ]) &&
+        data.email is string &&
+        data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+        data.role in ['estudiante', 'docente'] &&
+        data.world_id is string &&
+        (
+          (
+            data.role == 'estudiante' &&
+            data.course_id is string &&
+            data.course_name is string &&
+            data.course_name.size() > 0
+          ) ||
+          (
+            data.role == 'docente' &&
+            !('course_id' in data) &&
+            !('course_name' in data)
+          )
+        ) &&
+        data.created_by == request.auth.uid &&
+        data.created_at == request.time &&
+        data.expires_at > request.time &&
+        data.expires_at <= request.time + duration.value(30, 'd') &&
+        data.status == 'pending';
+    }
+
+    function hasPendingInvitation(invitationId, userId, role, worldId, courseId) {
+      let invitationPath =
+        /databases/$(database)/documents/invitations/$(invitationId);
+      return request.auth != null &&
+        request.auth.token.keys().hasAny(['email']) &&
+        invitationId is string &&
+        exists(invitationPath) &&
+        get(invitationPath).data.status == 'pending' &&
+        get(invitationPath).data.expires_at > request.time &&
+        get(invitationPath).data.email == request.auth.token.email &&
+        get(invitationPath).data.role == role &&
+        get(invitationPath).data.world_id == worldId &&
+        get(invitationPath).data.course_id == courseId;
+    }
+
+    function hasPendingWorldInvitation(invitationId, userId, worldId) {
+      let invitationPath =
+        /databases/$(database)/documents/invitations/$(invitationId);
+      return request.auth != null &&
+        request.auth.uid == userId &&
+        request.auth.token.keys().hasAny(['email']) &&
+        invitationId is string &&
+        exists(invitationPath) &&
+        get(invitationPath).data.status == 'pending' &&
+        get(invitationPath).data.expires_at > request.time &&
+        get(invitationPath).data.email == request.auth.token.email &&
+        get(invitationPath).data.role == 'docente' &&
+        get(invitationPath).data.world_id == worldId &&
+        (
+          !('course_id' in get(invitationPath).data) ||
+          (
+            get(invitationPath).data.course_id is string &&
+            exists(/databases/$(database)/documents/courses/$(get(invitationPath).data.course_id)) &&
+            get(/databases/$(database)/documents/courses/$(get(invitationPath).data.course_id)).data.world_id == worldId
+          )
+        );
+    }
+
+    function invitationMatchesUserProfile(invitationId, userId, data) {
+      let invitationPath =
+        /databases/$(database)/documents/invitations/$(invitationId);
+      return request.auth != null &&
+        request.auth.uid == userId &&
+        request.auth.token.keys().hasAny(['email']) &&
+        invitationId is string &&
+        exists(invitationPath) &&
+        get(invitationPath).data.status == 'pending' &&
+        get(invitationPath).data.expires_at > request.time &&
+        get(invitationPath).data.email == request.auth.token.email &&
+        get(invitationPath).data.email == data.email &&
+        get(invitationPath).data.role == data.role &&
+        get(invitationPath).data.world_id == data.world_id &&
+        (
+          (
+            data.role == 'estudiante' &&
+            get(invitationPath).data.course_id == data.invitation_course_id
+          ) ||
+          (
+            data.role == 'docente' &&
+            data.invitation_world_id == data.world_id
+          )
+        );
+    }
+
+    function hasValidInvitationAcceptance(invitationId, data) {
+      let invitationPath =
+        /databases/$(database)/documents/invitations/$(invitationId);
+      let worldMembershipPath =
+        /databases/$(database)/documents/worlds/$(data.world_id)/members/$(request.auth.uid);
+      return request.auth != null &&
+        exists(invitationPath) &&
+        getAfter(invitationPath).data.email == request.auth.token.email &&
+        getAfter(invitationPath).data.role == data.role &&
+        getAfter(invitationPath).data.world_id == data.world_id &&
+        (
+          data.role == 'docente' ||
+          !('course_id' in getAfter(invitationPath).data) ||
+          getAfter(invitationPath).data.course_id == data.course_id
+        ) &&
+        existsAfter(worldMembershipPath) &&
+        getAfter(worldMembershipPath).data.last_invitation_id == invitationId &&
+        getAfter(worldMembershipPath).data.is_active == true &&
+        getAfter(worldMembershipPath).data.role == data.role &&
+        (
+          (
+            data.role == 'estudiante' &&
+            'course_id' in getAfter(invitationPath).data &&
+            getAfter(invitationPath).data.course_id == data.course_id &&
+            exists(/databases/$(database)/documents/courses/$(data.course_id)) &&
+            get(/databases/$(database)/documents/courses/$(data.course_id)).data.is_active == true &&
+            get(/databases/$(database)/documents/courses/$(data.course_id)).data.world_id == data.world_id &&
+            existsAfter(/databases/$(database)/documents/course_memberships/$(request.auth.uid)/courses/$(data.course_id)) &&
+            getAfter(/databases/$(database)/documents/course_memberships/$(request.auth.uid)/courses/$(data.course_id)).data.invitation_id == invitationId &&
+            getAfter(/databases/$(database)/documents/course_memberships/$(request.auth.uid)/courses/$(data.course_id)).data.is_active == true
+          ) ||
+          (
+            data.role == 'docente' &&
+            (
+              !('course_id' in getAfter(invitationPath).data) ||
+              (
+                getAfter(invitationPath).data.course_id is string &&
+                exists(/databases/$(database)/documents/courses/$(getAfter(invitationPath).data.course_id)) &&
+                get(/databases/$(database)/documents/courses/$(getAfter(invitationPath).data.course_id)).data.world_id == data.world_id
+              )
+            )
+          )
+        ) &&
+        existsAfter(invitationPath) &&
+        getAfter(invitationPath).data.status == 'accepted' &&
+        getAfter(invitationPath).data.accepted_by == request.auth.uid;
+    }
+
     function canReadCourse(courseId) {
       return request.auth != null &&
         (
-          isAdminOrDocente() ||
-          !courseAccessEnforced() ||
+          isAdmin() ||
+          (isDocente() && isTeacherForCourse(courseId, request.auth.uid)) ||
+          hasLegacyNonTeacherAccess() ||
           hasActiveCourseMembership(request.auth.uid, courseId)
+        );
+    }
+
+    function canManageCourse(courseId) {
+      return request.auth != null &&
+        (
+          isAdmin() ||
+          (isDocente() && isTeacherForCourse(courseId, request.auth.uid))
         );
     }
 
@@ -93,13 +426,37 @@ service cloud.firestore {
       let missionPath = /databases/$(database)/documents/missions/$(missionId);
       return request.auth != null &&
         (
-          isAdminOrDocente() ||
-          !courseAccessEnforced() ||
+          isAdmin() ||
+          (
+            isDocente() &&
+            exists(missionPath) &&
+            isTeacherForCourse(
+              get(missionPath).data.course_id,
+              request.auth.uid
+            )
+          ) ||
+          hasLegacyNonTeacherAccess() ||
           (
             exists(missionPath) &&
             hasActiveCourseMembership(
               request.auth.uid,
               get(missionPath).data.course_id
+            )
+          )
+        );
+    }
+
+    function canManageMission(missionId) {
+      let missionPath = /databases/$(database)/documents/missions/$(missionId);
+      return request.auth != null &&
+        (
+          isAdmin() ||
+          (
+            isDocente() &&
+            exists(missionPath) &&
+            isTeacherForCourse(
+              get(missionPath).data.course_id,
+              request.auth.uid
             )
           )
         );
@@ -128,12 +485,18 @@ service cloud.firestore {
       allow list: if request.auth != null;
       
       // 🔒 SEGURIDAD: Crear solo durante registro o por admin
-      allow create: if isAdmin() ||
+      allow create: if (isAdmin() && request.resource.data.role == 'admin') ||
                        (request.auth != null &&
                         request.auth.uid == userId &&
                         request.resource.data.role in ['estudiante', 'docente'] &&
                         request.resource.data.world_id is string &&
-                        request.resource.data.is_active is bool);
+                        request.resource.data.is_active is bool &&
+                        request.resource.data.keys().hasAny(['invitation_id']) &&
+                        invitationMatchesUserProfile(
+                          request.resource.data.invitation_id,
+                          userId,
+                          request.resource.data
+                        ));
       
       // 🔒 SEGURIDAD: Actualizar con WHITELIST de campos permitidos
       allow update: if request.auth != null && (
@@ -142,10 +505,18 @@ service cloud.firestore {
          onlyUpdatingFields(['name', 'avatar_url', 'syndicate_id', 'updated_at',
                              'guardian_type', 'guardian_nickname', 'guardian_type_changed_at',
                              'streak_data']) &&
+         (
+           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['syndicate_id']) ||
+           canUpdateSyndicateAssociation(resource.data, request.resource.data)
+         ) &&
          notUpdatingProtectedFields(['role', 'is_active', 'verification_status', 'world_id', 'email', 'xp_total'])) ||
         
-        // Caso 2: Admin - puede editar todo
-        isAdmin() ||
+        // Caso 2: Admin - puede editar todo, pero las asociaciones Teams respetan su módulo
+        (isAdmin() &&
+         (
+           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['syndicate_id']) ||
+           canUpdateSyndicateAssociation(resource.data, request.resource.data)
+         )) ||
         
         // Caso 3: Docente - solo puede actualizar xp_total (aprobar tareas)
         (isDocente() && onlyUpdatingFields(['xp_total', 'updated_at'])) ||
@@ -194,23 +565,83 @@ service cloud.firestore {
         allow create: if
           (
             isAdmin() &&
-            isValidMembershipData(request.resource.data, userId, worldId)
+            request.resource.data.role == 'estudiante' &&
+            isValidMembershipData(request.resource.data, userId, worldId) &&
+            hasStudentWorldAudit(request.resource.data, userId, worldId)
           ) ||
           (
             request.auth != null &&
             request.auth.uid == userId &&
             isValidMembershipData(request.resource.data, userId, worldId) &&
-            profileMatchesMembership(
-              userId,
-              worldId,
-              request.resource.data.role,
-              request.resource.data.is_active
+            request.resource.data.last_invitation_id is string &&
+            (
+              (
+                exists(/databases/$(database)/documents/users/$(userId)) &&
+                get(/databases/$(database)/documents/users/$(userId)).data.email == request.auth.token.email &&
+                get(/databases/$(database)/documents/users/$(userId)).data.role == request.resource.data.role
+              ) ||
+              (
+                !exists(/databases/$(database)/documents/users/$(userId)) &&
+                existsAfter(/databases/$(database)/documents/users/$(userId)) &&
+                getAfter(/databases/$(database)/documents/users/$(userId)).data.invitation_id ==
+                  request.resource.data.last_invitation_id &&
+                getAfter(/databases/$(database)/documents/users/$(userId)).data.role ==
+                  request.resource.data.role
+              )
+            ) &&
+            (
+              request.resource.data.role == 'docente'
+                ? hasPendingWorldInvitation(
+                    request.resource.data.last_invitation_id,
+                    userId,
+                    worldId
+                  )
+                : hasPendingInvitation(
+                    request.resource.data.last_invitation_id,
+                    userId,
+                    request.resource.data.role,
+                    worldId,
+                    get(/databases/$(database)/documents/invitations/$(request.resource.data.last_invitation_id)).data.course_id
+                  )
             )
           );
 
-        allow update: if isAdmin() &&
+        allow update: if (
+          isAdmin() &&
           isValidMembershipData(request.resource.data, userId, worldId) &&
-          request.resource.data.created_at == resource.data.created_at;
+          request.resource.data.created_at == resource.data.created_at &&
+          request.resource.data.is_active != resource.data.is_active &&
+          (
+            request.resource.data.role != 'estudiante' ||
+            hasStudentWorldAudit(request.resource.data, userId, worldId)
+          )
+        ) || (
+          request.auth != null &&
+          request.auth.uid == userId &&
+          request.resource.data.user_id == userId &&
+          request.resource.data.world_id == worldId &&
+          request.resource.data.role == resource.data.role &&
+          request.resource.data.is_active == true &&
+          request.resource.data.last_invitation_id is string &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'is_active', 'last_invitation_id', 'updated_at'
+          ]) &&
+          (
+            request.resource.data.role == 'docente'
+              ? hasPendingWorldInvitation(
+                  request.resource.data.last_invitation_id,
+                  userId,
+                  worldId
+                )
+              : hasPendingInvitation(
+                  request.resource.data.last_invitation_id,
+                  userId,
+                  request.resource.data.role,
+                  worldId,
+                  get(/databases/$(database)/documents/invitations/$(request.resource.data.last_invitation_id)).data.course_id
+                )
+          )
+        );
         allow delete: if false;
       }
     }
@@ -227,19 +658,197 @@ service cloud.firestore {
 
     match /course_memberships/{userId}/courses/{courseId} {
       allow get: if request.auth != null &&
-        (request.auth.uid == userId || isAdminOrDocente());
+        (
+          request.auth.uid == userId ||
+          isAdmin() ||
+          (isDocente() && isTeacherForCourse(courseId, request.auth.uid))
+        );
       allow list: if request.auth != null &&
-        (request.auth.uid == userId || isAdminOrDocente());
+        (
+          request.auth.uid == userId ||
+          isAdmin() ||
+          (
+            isDocente() &&
+            resource.data.course_id is string &&
+            isTeacherForCourse(resource.data.course_id, request.auth.uid)
+          )
+        );
 
-      allow create: if isAdminOrDocente() &&
-        request.resource.data.user_id == userId &&
-        request.resource.data.course_id == courseId &&
-        request.resource.data.is_active is bool;
-      allow update: if isAdminOrDocente() &&
-        request.resource.data.user_id == userId &&
-        request.resource.data.course_id == courseId &&
-        request.resource.data.is_active is bool;
-      allow delete: if isAdminOrDocente();
+      allow create: if
+        (
+          isAdmin() &&
+          request.resource.data.user_id == userId &&
+          request.resource.data.course_id == courseId &&
+          request.resource.data.is_active is bool &&
+          (
+            !exists(/databases/$(database)/documents/users/$(userId)) ||
+            get(/databases/$(database)/documents/users/$(userId)).data.role != 'estudiante' ||
+            (
+              request.resource.data.last_admin_audit_id is string &&
+              hasStudentCourseAudit(request.resource.data, userId, courseId)
+            )
+          )
+        ) ||
+        (
+          request.auth != null &&
+          request.auth.uid == userId &&
+          request.resource.data.user_id == userId &&
+          request.resource.data.course_id == courseId &&
+          request.resource.data.is_active == true &&
+          request.resource.data.invitation_id is string &&
+          hasPendingInvitation(
+            request.resource.data.invitation_id,
+            userId,
+            'estudiante',
+            get(/databases/$(database)/documents/invitations/$(request.resource.data.invitation_id)).data.world_id,
+            courseId
+          )
+        );
+      allow update: if
+        (
+          isDocente() &&
+          resource.data.is_active == true &&
+          request.resource.data.is_active == false &&
+          isTeacherForCourse(courseId, request.auth.uid) &&
+          request.resource.data.user_id == userId &&
+          request.resource.data.course_id == courseId &&
+          request.resource.data.last_admin_audit_id is string &&
+          hasStudentCourseAudit(request.resource.data, userId, courseId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'is_active', 'last_admin_audit_id', 'updated_at'
+          ])
+        ) ||
+        (
+          isAdmin() &&
+          request.resource.data.user_id == userId &&
+          request.resource.data.course_id == courseId &&
+          request.resource.data.is_active is bool &&
+          request.resource.data.is_active != resource.data.is_active &&
+          (
+            !exists(/databases/$(database)/documents/users/$(userId)) ||
+            get(/databases/$(database)/documents/users/$(userId)).data.role != 'estudiante' ||
+            (
+              request.resource.data.last_admin_audit_id is string &&
+              hasStudentCourseAudit(request.resource.data, userId, courseId)
+            )
+          )
+        ) ||
+        (
+          request.auth != null &&
+          request.auth.uid == userId &&
+          request.resource.data.user_id == userId &&
+          request.resource.data.course_id == courseId &&
+          request.resource.data.is_active == true &&
+          request.resource.data.invitation_id is string &&
+          hasPendingInvitation(
+            request.resource.data.invitation_id,
+            userId,
+            'estudiante',
+            get(/databases/$(database)/documents/invitations/$(request.resource.data.invitation_id)).data.world_id,
+            courseId
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Collection-group reads of canonical memberships are administrative.
+    // Teacher rosters use the course-filtered legacy enrollment collection.
+    match /{path=**}/courses/{courseId} {
+      allow list: if isAdmin();
+    }
+
+    match /invitations/{invitationId} {
+      allow get: if request.auth != null &&
+        (
+          isAdmin() ||
+          resource.data.created_by == request.auth.uid ||
+          (
+            request.auth.token.keys().hasAny(['email']) &&
+            resource.data.email == request.auth.token.email &&
+            (
+              resource.data.status == 'pending' ||
+              resource.data.accepted_by == request.auth.uid
+            )
+          )
+        );
+      allow list: if isAdmin() ||
+        (request.auth != null && resource.data.created_by == request.auth.uid) ||
+        (
+          request.auth != null &&
+          resource.data.accepted_by == request.auth.uid &&
+          resource.data.role == 'docente' &&
+          resource.data.status == 'accepted'
+        );
+
+      allow create: if request.auth != null &&
+        validInvitationPayload(request.resource.data) &&
+        (
+          (
+            isAdmin() &&
+            request.resource.data.role == 'docente' &&
+            isActiveWorld(request.resource.data.world_id)
+          ) ||
+          (
+            request.resource.data.role == 'estudiante' &&
+            (
+              isAdmin() ||
+              (isDocente() && isTeacherForCourse(request.resource.data.course_id, request.auth.uid))
+            ) &&
+            exists(/databases/$(database)/documents/courses/$(request.resource.data.course_id)) &&
+            get(/databases/$(database)/documents/courses/$(request.resource.data.course_id)).data.world_id ==
+              request.resource.data.world_id &&
+            get(/databases/$(database)/documents/courses/$(request.resource.data.course_id)).data.name ==
+              request.resource.data.course_name &&
+            get(/databases/$(database)/documents/courses/$(request.resource.data.course_id)).data.is_active == true
+          )
+        );
+
+      allow update: if request.auth != null &&
+        resource.data.status == 'pending' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'revoked_by', 'revoked_at', 'updated_at',
+          'accepted_by', 'accepted_at'
+        ]) &&
+        request.resource.data.email == resource.data.email &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.world_id == resource.data.world_id &&
+        (
+          (!('course_id' in resource.data) && !('course_id' in request.resource.data)) ||
+          (
+            'course_id' in resource.data &&
+            'course_id' in request.resource.data &&
+            request.resource.data.course_id == resource.data.course_id
+          )
+        ) &&
+        (
+          (!('course_name' in resource.data) && !('course_name' in request.resource.data)) ||
+          (
+            'course_name' in resource.data &&
+            'course_name' in request.resource.data &&
+            request.resource.data.course_name == resource.data.course_name
+          )
+        ) &&
+        request.resource.data.created_by == resource.data.created_by &&
+        request.resource.data.created_at == resource.data.created_at &&
+        request.resource.data.expires_at == resource.data.expires_at &&
+        (
+          (
+            request.resource.data.status == 'revoked' &&
+            (isAdmin() || resource.data.created_by == request.auth.uid) &&
+            request.resource.data.revoked_by == request.auth.uid &&
+            request.resource.data.revoked_at == request.time
+          ) ||
+          (
+            request.resource.data.status == 'accepted' &&
+            request.auth.token.keys().hasAny(['email']) &&
+            resource.data.email == request.auth.token.email &&
+            request.resource.data.accepted_by == request.auth.uid &&
+            request.resource.data.accepted_at == request.time &&
+            resource.data.expires_at > request.time &&
+            hasValidInvitationAcceptance(invitationId, resource.data)
+          )
+        );
+      allow delete: if false;
     }
     
     
@@ -249,10 +858,34 @@ service cloud.firestore {
     match /courses/{courseId} {
       allow get: if canReadCourse(courseId);
       allow list: if request.auth != null &&
-        (isAdminOrDocente() || !courseAccessEnforced());
+        (
+          isAdmin() ||
+          hasLegacyNonTeacherAccess()
+        );
+      allow list: if request.auth != null &&
+        isDocente() &&
+        'docente_id' in resource.data &&
+        resource.data.docente_id == request.auth.uid;
       
-      // 🔒 SEGURIDAD: Crear/Actualizar: Admin o docente
-      allow create, update: if isAdminOrDocente();
+      allow create: if validCourseModules(request.resource.data) && (
+        isAdmin() ||
+        (
+          isDocente() &&
+          request.resource.data.docente_id == request.auth.uid &&
+          isActiveWorld(request.resource.data.world_id) &&
+          hasActiveWorldMembership(request.auth.uid, request.resource.data.world_id, 'docente')
+        )
+      );
+      allow update: if validCourseModules(request.resource.data) && (
+        isAdmin() ||
+        (
+          isDocente() &&
+          isTeacherForCourse(courseId, request.auth.uid) &&
+          request.resource.data.docente_id == resource.data.docente_id &&
+          request.resource.data.world_id == resource.data.world_id &&
+          hasActiveWorldMembership(request.auth.uid, resource.data.world_id, 'docente')
+        )
+      );
       
       // 🔒 SEGURIDAD: Eliminar: Solo admin
       allow delete: if isAdmin();
@@ -265,16 +898,19 @@ service cloud.firestore {
     match /missions/{missionId} {
       allow read: if request.auth != null &&
         (
-          !courseAccessEnforced() ||
-          isAdminOrDocente() ||
+          isAdmin() ||
+          (isDocente() && isTeacherForCourse(resource.data.course_id, request.auth.uid)) ||
+          hasLegacyNonTeacherAccess() ||
           hasActiveCourseMembership(
             request.auth.uid,
             resource.data.course_id
           )
         );
       
-      // 🔒 SEGURIDAD: Crear/Actualizar/Eliminar: Admin o docente
-      allow create, update, delete: if isAdminOrDocente();
+      allow create: if canManageCourse(request.resource.data.course_id);
+      allow update: if canManageCourse(resource.data.course_id) &&
+        request.resource.data.course_id == resource.data.course_id;
+      allow delete: if canManageCourse(resource.data.course_id);
     }
     
     
@@ -284,16 +920,19 @@ service cloud.firestore {
     match /stages/{stageId} {
       allow read: if request.auth != null &&
         (
-          !courseAccessEnforced() ||
-          isAdminOrDocente() ||
+          isAdmin() ||
+          (isDocente() && isTeacherForCourse(resource.data.course_id, request.auth.uid)) ||
+          hasLegacyNonTeacherAccess() ||
           hasActiveCourseMembership(
             request.auth.uid,
             resource.data.course_id
           )
         );
       
-      // 🔒 SEGURIDAD: Crear/Actualizar/Eliminar: Solo admin o docente
-      allow create, update, delete: if isAdminOrDocente();
+      allow create: if canManageCourse(request.resource.data.course_id);
+      allow update: if canManageCourse(resource.data.course_id) &&
+        request.resource.data.course_id == resource.data.course_id;
+      allow delete: if canManageCourse(resource.data.course_id);
     }
     
     
@@ -303,8 +942,10 @@ service cloud.firestore {
     match /tasks/{taskId} {
       allow read: if canReadMission(resource.data.mission_id);
       
-      // 🔒 SEGURIDAD: Crear/Actualizar/Eliminar: Admin o docente
-      allow create, update, delete: if isAdminOrDocente();
+      allow create: if canManageMission(request.resource.data.mission_id);
+      allow update: if canManageMission(resource.data.mission_id) &&
+        request.resource.data.mission_id == resource.data.mission_id;
+      allow delete: if canManageMission(resource.data.mission_id);
     }
     
     
@@ -316,7 +957,10 @@ service cloud.firestore {
       allow get: if request.auth != null && (
         resource.data.user_id == request.auth.uid ||
         isAdmin() ||
-        isDocente()
+        (
+          isDocente() &&
+          canReadMission(resource.data.mission_id)
+        )
       );
       
       // 🔒 SEGURIDAD: Queries/Listado de progreso
@@ -325,18 +969,28 @@ service cloud.firestore {
       allow list: if request.auth != null;
       
       // 🔒 SEGURIDAD: Crear solo propio progreso
-      allow create: if request.auth != null && 
-                       request.resource.data.user_id == request.auth.uid;
+      allow create: if request.auth != null &&
+        request.resource.data.user_id == request.auth.uid &&
+        exists(/databases/$(database)/documents/syndicates/$(request.resource.data.syndicate_id)) &&
+        isCourseModuleEnabled(
+          get(/databases/$(database)/documents/syndicates/$(request.resource.data.syndicate_id)).data.course_id,
+          'teams'
+        );
       
       // 🔒 SEGURIDAD: Actualizar solo propio progreso o admin/docente
       allow update: if request.auth != null && (
         resource.data.user_id == request.auth.uid ||
         isAdmin() ||
-        isDocente()
+        (
+          isDocente() &&
+          canManageMission(resource.data.mission_id) &&
+          request.resource.data.mission_id == resource.data.mission_id
+        )
       );
       
       // 🔒 SEGURIDAD: Eliminar solo admin o docente
-      allow delete: if isAdminOrDocente();
+      allow delete: if isAdmin() ||
+        (isDocente() && canManageMission(resource.data.mission_id));
     }
     
     
@@ -348,7 +1002,7 @@ service cloud.firestore {
       allow get: if request.auth != null && (
         resource.data.user_id == request.auth.uid ||
         isAdmin() ||
-        isDocente()
+        (isDocente() && isTeacherForCourse(resource.data.course_id, request.auth.uid))
       );
       
       // 🔒 SEGURIDAD: Queries/Listado de inscripciones
@@ -357,33 +1011,89 @@ service cloud.firestore {
       //   Esta es necesaria para rankings y estadísticas públicas del mundo
       // - Admin/docente pueden hacer queries generales
       allow list: if request.auth != null && (
-        isAdminOrDocente() ||
-        resource.data.user_id == request.auth.uid ||
-        !courseAccessEnforced() ||
-        hasActiveCourseMembership(
-          request.auth.uid,
-          resource.data.course_id
+        isAdmin() ||
+        (
+          isDocente() &&
+          isTeacherForCourse(resource.data.course_id, request.auth.uid)
+        ) ||
+        (
+          !isDocente() &&
+          (
+            resource.data.user_id == request.auth.uid ||
+            !courseAccessEnforced() ||
+            hasActiveCourseMembership(
+              request.auth.uid,
+              resource.data.course_id
+            )
+          )
         )
       );
       
       allow create: if
         (
-          isAdminOrDocente() &&
+          isAdmin() &&
           request.resource.data.user_id is string &&
           request.resource.data.course_id is string &&
-          request.resource.data.is_active is bool
+          request.resource.data.is_active is bool &&
+          (
+            !exists(/databases/$(database)/documents/users/$(request.resource.data.user_id)) ||
+            get(/databases/$(database)/documents/users/$(request.resource.data.user_id)).data.role != 'estudiante' ||
+            (
+              request.resource.data.last_admin_audit_id is string &&
+              hasStudentCourseAudit(
+                request.resource.data,
+                request.resource.data.user_id,
+                request.resource.data.course_id
+              )
+            )
+          ) &&
+          (!isAdmin() || hasStudentCourseAudit(
+            request.resource.data,
+            request.resource.data.user_id,
+            request.resource.data.course_id
+          ))
         ) ||
         (
           request.auth != null &&
-          !courseAccessEnforced() &&
-          request.resource.data.user_id == request.auth.uid
+          request.resource.data.user_id == request.auth.uid &&
+          request.resource.data.role == 'estudiante' &&
+          request.resource.data.invitation_id is string &&
+          hasValidInvitationAcceptance(
+            request.resource.data.invitation_id,
+            request.resource.data
+          )
         );
       
       // 🔒 SEGURIDAD: Actualizar/Eliminar: Admin o docente
-      allow update: if isAdminOrDocente() &&
+      allow update: if (
+        isDocente() &&
+        resource.data.is_active == true &&
+        request.resource.data.is_active == false &&
         request.resource.data.user_id == resource.data.user_id &&
-        request.resource.data.course_id == resource.data.course_id;
-      allow delete: if isAdminOrDocente();
+        request.resource.data.course_id == resource.data.course_id &&
+        request.resource.data.last_admin_audit_id is string &&
+        hasStudentCourseAudit(
+          request.resource.data,
+          resource.data.user_id,
+          resource.data.course_id
+        ) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'is_active', 'last_admin_audit_id', 'updated_at'
+        ])
+      ) || (
+        isAdmin() &&
+        request.resource.data.user_id == resource.data.user_id &&
+        request.resource.data.course_id == resource.data.course_id &&
+        request.resource.data.is_active is bool &&
+        request.resource.data.is_active != resource.data.is_active &&
+        request.resource.data.last_admin_audit_id is string &&
+        hasStudentCourseAudit(
+          request.resource.data,
+          request.resource.data.user_id,
+          request.resource.data.course_id
+        )
+      );
+      allow delete: if false;
     }
     
     
@@ -394,11 +1104,19 @@ service cloud.firestore {
       // Lectura: Todos los autenticados
       allow read: if request.auth != null;
       
-      // 🔒 SEGURIDAD: Crear/Eliminar: Admin o docente
-      allow create, delete: if isAdminOrDocente();
-      
-      // Actualizar: Admin o docente
-      allow update: if isAdminOrDocente();
+      allow create: if isCourseModuleEnabled(request.resource.data.course_id, 'teams') &&
+        (isAdmin() ||
+        (isDocente() && canManageCourse(request.resource.data.course_id)));
+      allow delete: if isCourseModuleEnabled(resource.data.course_id, 'teams') &&
+        (isAdmin() ||
+        (isDocente() && canManageCourse(resource.data.course_id)));
+      allow update: if isCourseModuleEnabled(resource.data.course_id, 'teams') &&
+        (isAdmin() ||
+        (
+          isDocente() &&
+          canManageCourse(resource.data.course_id) &&
+          request.resource.data.course_id == resource.data.course_id
+        ));
     }
     
     
@@ -410,21 +1128,30 @@ service cloud.firestore {
       allow get: if request.auth != null && (
         resource.data.user_id == request.auth.uid ||
         isAdmin() ||
-        isDocente()
+        (isDocente() && canManageCourse(resource.data.course_id))
       );
       // list: resource.data no disponible en queries; cliente siempre filtra por user_id
       allow list: if request.auth != null;
       
       // 🔒 SEGURIDAD: Crear solo propia membresía
       allow create: if request.auth != null && 
-                       request.resource.data.user_id == request.auth.uid;
+                       request.resource.data.user_id == request.auth.uid &&
+                       isSyndicateModuleEnabled(request.resource.data.syndicate_id);
       
       // 🔒 SEGURIDAD: Actualizar/Eliminar: Admin, docente o propio usuario
-      allow update, delete: if request.auth != null && (
+      allow update: if request.auth != null && (
         resource.data.user_id == request.auth.uid ||
         isAdmin() ||
         isDocente()
-      );
+      ) &&
+        request.resource.data.syndicate_id == resource.data.syndicate_id &&
+        isSyndicateModuleEnabled(resource.data.syndicate_id);
+      allow delete: if request.auth != null && (
+        resource.data.user_id == request.auth.uid ||
+        isAdmin() ||
+        isDocente()
+      ) &&
+        isSyndicateModuleEnabled(resource.data.syndicate_id);
     }
     
     
@@ -493,24 +1220,29 @@ service cloud.firestore {
     match /class_sessions/{sessionId} {
       allow read: if request.auth != null &&
         (
-          !courseAccessEnforced() ||
-          isAdminOrDocente() ||
+          isAdmin() ||
+          (isDocente() && isTeacherForCourse(resource.data.course_id, request.auth.uid)) ||
+          hasLegacyNonTeacherAccess() ||
           hasActiveCourseMembership(
             request.auth.uid,
             resource.data.course_id
           )
         );
       
-      // 🔒 SEGURIDAD: Crear: Admin o docente
-      allow create: if isAdminOrDocente();
+      allow create: if canManageCourse(request.resource.data.course_id) &&
+        isCourseModuleEnabled(request.resource.data.course_id, 'qrAttendance');
       
       // 🔒 SEGURIDAD: Actualizar: Admin/docente FULL, estudiantes SOLO contadores
-      allow update: if isAdminOrDocente() ||
+      allow update: if isCourseModuleEnabled(resource.data.course_id, 'qrAttendance') &&
+        (
+        canManageCourse(resource.data.course_id) ||
         (request.auth != null && 
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['punctual_count', 'late_count', 'absent_count']));
+         hasActiveCourseMembership(request.auth.uid, resource.data.course_id) &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['punctual_count', 'late_count', 'absent_count']))
+        );
       
-      // 🔒 SEGURIDAD: Eliminar: Admin o docente (el docente elimina sus propias sesiones)
-      allow delete: if isAdminOrDocente();
+      allow delete: if canManageCourse(resource.data.course_id) &&
+        isCourseModuleEnabled(resource.data.course_id, 'qrAttendance');
     }
     
     
@@ -530,10 +1262,14 @@ service cloud.firestore {
       
       // 🔒 SEGURIDAD: Crear: Estudiante su propia asistencia
       allow create: if request.auth != null &&
-        request.resource.data.student_id == request.auth.uid;
-      
+        request.resource.data.student_id == request.auth.uid &&
+        isSessionModuleEnabled(request.resource.data.session_id, 'qrAttendance');
+
       // 🔒 SEGURIDAD: Actualizar/Eliminar: Solo admin
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() &&
+        isSessionModuleEnabled(resource.data.session_id, 'qrAttendance');
+      allow delete: if isAdmin() &&
+        isSessionModuleEnabled(resource.data.session_id, 'qrAttendance');
     }
     
     
@@ -550,12 +1286,28 @@ service cloud.firestore {
       // list: resource.data no disponible en queries; cliente siempre filtra por student_id
       allow list: if request.auth != null;
       
-      // 🔒 SEGURIDAD: Crear/Actualizar: Propio estudiante o admin/docente
-      allow create, update: if request.auth != null && (
+      // 🔒 SEGURIDAD: Crear: Propio estudiante o admin/docente
+      allow create: if request.auth != null && (
         request.resource.data.student_id == request.auth.uid ||
         isAdmin() ||
         isDocente()
-      );
+      ) &&
+        (
+          request.resource.data.skill_type == 'responsabilidad' ||
+          isCourseModuleEnabled(request.resource.data.course_id, 'softSkills')
+        );
+      allow update: if request.auth != null && (
+        request.resource.data.student_id == request.auth.uid ||
+        isAdmin() ||
+        isDocente()
+      ) &&
+        request.resource.data.student_id == resource.data.student_id &&
+        request.resource.data.course_id == resource.data.course_id &&
+        request.resource.data.skill_type == resource.data.skill_type &&
+        (
+          resource.data.skill_type == 'responsabilidad' ||
+          isCourseModuleEnabled(resource.data.course_id, 'softSkills')
+        );
       
       // 🔒 SEGURIDAD: Eliminar: Solo admin
       allow delete: if isAdmin();
@@ -580,7 +1332,11 @@ service cloud.firestore {
         request.resource.data.student_id == request.auth.uid ||
         isAdmin() ||
         isDocente()
-      );
+      ) &&
+        (
+          request.resource.data.skill_type == 'responsabilidad' ||
+          isCourseModuleEnabled(request.resource.data.course_id, 'softSkills')
+        );
       
       // 🔒 SEGURIDAD: Actualizar/Eliminar: Solo admin
       allow update, delete: if isAdmin();
@@ -593,16 +1349,19 @@ service cloud.firestore {
     match /daily_missions/{missionId} {
       allow read: if request.auth != null &&
         (
-          !courseAccessEnforced() ||
-          isAdminOrDocente() ||
+          isAdmin() ||
+          (isDocente() && isTeacherForCourse(resource.data.course_id, request.auth.uid)) ||
+          hasLegacyNonTeacherAccess() ||
           hasActiveCourseMembership(
             request.auth.uid,
             resource.data.course_id
           )
         );
 
-      // 🔒 SEGURIDAD: Solo admin o docente pueden crear/editar/eliminar
-      allow create, update, delete: if isAdminOrDocente();
+      allow create: if canManageCourse(request.resource.data.course_id);
+      allow update: if canManageCourse(resource.data.course_id) &&
+        request.resource.data.course_id == resource.data.course_id;
+      allow delete: if canManageCourse(resource.data.course_id);
     }
 
 
@@ -623,7 +1382,12 @@ service cloud.firestore {
         request.resource.data.user_id == request.auth.uid;
 
       // 🔒 SEGURIDAD: Actualizar - solo admin/docente (para aprobar/rechazar)
-      allow update: if isAdminOrDocente();
+      allow update: if isAdmin() ||
+        (
+          isDocente() &&
+          canManageCourse(resource.data.course_id) &&
+          request.resource.data.course_id == resource.data.course_id
+        );
 
       // 🔒 SEGURIDAD: Eliminar - solo admin
       allow delete: if isAdmin();
@@ -638,20 +1402,93 @@ service cloud.firestore {
       allow get: if request.auth != null && (
         resource.data.student_id == request.auth.uid ||
         isAdmin() ||
-        isDocente()
+        (isDocente() && canManageCourse(resource.data.course_id))
       );
-      allow list: if request.auth != null;
+      allow list: if request.auth != null && (
+        isAdmin() ||
+        resource.data.student_id == request.auth.uid ||
+        (isDocente() && canManageCourse(resource.data.course_id))
+      );
 
       // 🔒 SEGURIDAD: Solo admin o docente pueden crear justificaciones
-      allow create: if isAdminOrDocente();
+      allow create: if isAdmin() &&
+        isCourseModuleEnabled(request.resource.data.course_id, 'justifications') ||
+        (
+          isDocente() &&
+          canManageCourse(request.resource.data.course_id) &&
+          isCourseModuleEnabled(request.resource.data.course_id, 'justifications')
+        );
 
       // 🔒 SEGURIDAD: Solo admin o docente pueden revocar (actualizar status)
-      allow update: if isAdminOrDocente();
+      allow update: if isAdmin() &&
+        isCourseModuleEnabled(resource.data.course_id, 'justifications') ||
+        (
+          isDocente() &&
+          canManageCourse(resource.data.course_id) &&
+          request.resource.data.course_id == resource.data.course_id &&
+          isCourseModuleEnabled(resource.data.course_id, 'justifications')
+        );
 
       // 🔒 SEGURIDAD: No se eliminan, solo se revocan (status = 'revoked')
       allow delete: if false;
     }
 
+    // Auditoría inmutable de los cambios de asociaciones de estudiantes.
+    match /student_association_audit/{entryId} {
+      allow read: if isAdmin();
+      allow create: if (
+        isAdmin() ||
+        (
+          isDocente() &&
+          request.resource.data.entity_type == 'course_enrollment' &&
+          request.resource.data.course_id is string &&
+          request.resource.data.action == 'deactivated' &&
+          isTeacherForCourse(request.resource.data.course_id, request.auth.uid)
+        )
+      ) &&
+        request.resource.data.keys().hasAll([
+          'user_id', 'actor_uid', 'entity_type', 'entity_id',
+          'action', 'reason', 'changed_at'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'user_id', 'actor_uid', 'entity_type', 'entity_id',
+          'action', 'reason', 'world_id', 'course_id', 'changed_at'
+        ]) &&
+        request.resource.data.actor_uid == request.auth.uid &&
+        request.resource.data.user_id is string &&
+        request.resource.data.entity_id is string &&
+        request.resource.data.reason is string &&
+        request.resource.data.reason.size() >= 3 &&
+        request.resource.data.changed_at == request.time &&
+        request.resource.data.action in ['activated', 'deactivated'] &&
+        (
+          (
+            request.resource.data.entity_type == 'world_membership' &&
+            request.resource.data.world_id is string &&
+            !('course_id' in request.resource.data) &&
+            (
+              hasMatchingWorldAuditAfter(entryId, request.resource.data) ||
+              (
+                request.resource.data.action == 'activated' &&
+                hasPendingInvitation(
+                  getAfter(/databases/$(database)/documents/worlds/$(request.resource.data.world_id)/members/$(request.resource.data.user_id)).data.last_invitation_id,
+                  request.resource.data.user_id,
+                  'estudiante',
+                  request.resource.data.world_id,
+                  get(/databases/$(database)/documents/invitations/$(getAfter(/databases/$(database)/documents/worlds/$(request.resource.data.world_id)/members/$(request.resource.data.user_id)).data.last_invitation_id)).data.course_id
+                )
+              )
+            )
+          ) ||
+          (
+            request.resource.data.entity_type == 'course_enrollment' &&
+            request.resource.data.course_id is string &&
+            !('world_id' in request.resource.data) &&
+            hasMatchingCourseAuditAfter(entryId, request.resource.data)
+          )
+        );
+      allow update, delete: if false;
+    }
 
     // ============================================
     // 🔒 BLOQUEAR TODO LO DEMÁS

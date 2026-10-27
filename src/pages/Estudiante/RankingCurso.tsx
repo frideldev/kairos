@@ -83,15 +83,8 @@ export default function EstudianteRankingCurso() {
     if (!userProfile || !currentUser) return;
 
     try {
-      // ✅ SPRINT 1+3: Paralelo + filtrado en Firestore + caché 5 min de cursos del mundo
-      const [enrolledCourseIds, allWorldCourses] = await Promise.all([
-        enrollmentService.getUserCourseIds(currentUser.uid),
-        cachedFetch(`courses_world_${userProfile.world_id}`, CACHE_TTL.CONTENT, () => courseService.getByWorldId(userProfile.world_id!))
-      ]);
-      console.log('📝 RankingCurso: Cursos inscritos (IDs):', enrolledCourseIds);
-      const worldCourses = allWorldCourses.filter(c => enrolledCourseIds.includes(c.id));
-      console.log('🌍 RankingCurso: Cursos inscritos:', worldCourses.length);
-      setCourses(worldCourses);
+      const enrolledCourses = await courseService.getEnrolledByUserId(currentUser.uid);
+      setCourses(enrolledCourses);
     } catch (error) {
       console.error('Error loading courses:', error);
     }

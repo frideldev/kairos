@@ -2,10 +2,6 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Save } from 'lucide-react';
 import { userService } from '../../services/user.service';
-import { worldService } from '../../services/world.service';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '../../config/firebase';
-import type { World } from '../../types/world.types';
 
 export default function DocenteForm() {
   const navigate = useNavigate();
@@ -15,32 +11,18 @@ export default function DocenteForm() {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
-    password: '',
-    world_id: '',
     is_active: true
   });
-  const [worlds, setWorlds] = useState<World[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(isEditing);
 
   useEffect(() => {
-    loadWorlds();
-    if (isEditing && id) {
+    if (!isEditing) {
+      navigate('/admin/invitaciones?role=docente', { replace: true });
+    } else if (id) {
       loadDocente(id);
     }
-  }, [id, isEditing]);
-
-  const loadWorlds = async () => {
-    try {
-      console.log('🔍 DocenteForm: Cargando mundos...');
-      const data = await worldService.getActive();
-      console.log('✅ DocenteForm: Mundos cargados:', data);
-      console.log('📊 DocenteForm: Cantidad de mundos:', data.length);
-      setWorlds(data);
-    } catch (error) {
-      console.error('❌ DocenteForm: Error loading worlds:', error);
-    }
-  };
+  }, [id, isEditing, navigate]);
 
   const loadDocente = async (docenteId: string) => {
     try {
@@ -50,8 +32,6 @@ export default function DocenteForm() {
         setFormData({
           name: docente.name,
           email: docente.email,
-          password: '', // Not used for editing
-          world_id: docente.world_id || '',
           is_active: docente.is_active
         });
       }
@@ -66,43 +46,17 @@ export default function DocenteForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (!formData.name.trim() || !formData.email.trim()) {
-      alert('El nombre y email son obligatorios');
-      return;
-    }
-
-    if (!formData.world_id) {
-      alert('Debes asignar un world al docente');
+    if (!isEditing || !id || !formData.name.trim()) {
+      navigate('/admin/invitaciones?role=docente', { replace: true });
       return;
     }
 
     try {
       setLoading(true);
-      
-      if (isEditing && id) {
-        await userService.update(id, {
-          name: formData.name,
-          world_id: formData.world_id,
-          is_active: formData.is_active
-        });
-      } else {
-        // Create new docente - first create Auth user
-        const userCredential = await createUserWithEmailAndPassword(
-          auth,
-          formData.email,
-          formData.password
-        );
-
-        // Then create Firestore document with the UID
-        await userService.create(userCredential.user.uid, {
-          email: formData.email,
-          name: formData.name,
-          role: 'docente',
-          world_id: formData.world_id,
-          is_active: formData.is_active,
-          verification_status: 'approved' // Admin-created docentes are pre-approved
-        });
-      }
+      await userService.update(id, {
+        name: formData.name,
+        is_active: formData.is_active
+      });
       
       navigate('/admin/docentes');
     } catch (error) {
@@ -133,10 +87,10 @@ export default function DocenteForm() {
         </button>
         <div>
           <h1 className="text-3xl font-bold text-gray-900">
-            {isEditing ? 'Editar Docente' : 'Nuevo Docente'}
+            Editar Docente
           </h1>
           <p className="text-gray-600 mt-2">
-            {isEditing ? 'Actualiza la información del docente' : 'Agrega un nuevo profesor'}
+            Actualiza el perfil del docente
           </p>
         </div>
       </div>
@@ -179,47 +133,6 @@ export default function DocenteForm() {
           )}
         </div>
 
-        {/* Password - only for new docentes */}
-        {!isEditing && (
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-2">
-              Contraseña inicial <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="password"
-              id="password"
-              value={formData.password}
-              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              placeholder="Contraseña segura"
-              required={!isEditing}
-              minLength={6}
-            />
-            <p className="text-sm text-gray-500 mt-1">El docente podrá cambiar la contraseña después</p>
-          </div>
-        )}
-
-        {/* Mundo */}
-        <div>
-          <label htmlFor="world_id" className="block text-sm font-medium text-gray-700 mb-2">
-            Mundo asignado <span className="text-red-500">*</span>
-          </label>
-          <select
-            id="world_id"
-            value={formData.world_id}
-            onChange={(e) => setFormData({ ...formData, world_id: e.target.value })}
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-            required
-          >
-            <option value="">Selecciona un mundo</option>
-            {worlds.map((world) => (
-              <option key={world.id} value={world.id}>
-                {world.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
         {/* Is Active */}
         <div className="flex items-center space-x-3">
           <input
@@ -249,7 +162,7 @@ export default function DocenteForm() {
             className="flex items-center space-x-2 bg-primary-500 text-white px-6 py-2 rounded-lg hover:bg-primary-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Save className="w-5 h-5" />
-            <span>{loading ? 'Guardando...' : isEditing ? 'Actualizar' : 'Crear'}</span>
+            <span>{loading ? 'Guardando...' : 'Actualizar'}</span>
           </button>
         </div>
       </form>

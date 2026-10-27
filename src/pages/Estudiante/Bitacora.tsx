@@ -8,7 +8,6 @@ import {
 import { AuthContext } from '../../contexts/AuthContext';
 import { DailyMissionService } from '../../services/daily-mission.service';
 import { localDateStr } from '../../utils/dateLocal';
-import { enrollmentService } from '../../services/enrollment.service';
 import { courseService } from '../../services/course.service';
 import { userService } from '../../services/user.service';
 import StreakHeatmap from '../../components/Bitacora/StreakHeatmap';
@@ -466,11 +465,8 @@ export default function BitacoraPage() {
       const profile = await userService.getById(currentUser.uid);
       setUserProfile(profile);
 
-      const courseIds = await enrollmentService.getUserCourseIds(currentUser.uid);
-      if (courseIds.length === 0) { setLoading(false); return; }
-
-      const allCourses = await courseService.getAll([]);
-      const enrolled = allCourses.filter(c => courseIds.includes(c.id) && c.is_active);
+      const enrolled = await courseService.getEnrolledByUserId(currentUser.uid);
+      if (enrolled.length === 0) { setLoading(false); return; }
       setCourses(enrolled);
 
       const initial = courseId ?? enrolled[0]?.id ?? '';

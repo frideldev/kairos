@@ -77,8 +77,10 @@ Kairos es una aplicación React y TypeScript que utiliza Firebase Authentication
 
 **Decisiones cerradas:**
 
-- Cada mundo es Educativo o de Emprendimiento. La categoría pertenece al mundo, no al usuario; cambiarla será una operación administrativa excepcional. Una misma cuenta puede pertenecer a varios mundos y tener roles distintos por membresía.
-- Admin invita a docentes a cursos específicos; aceptar una invitación no concede acceso a otros cursos ni otro rol. Se permite el registro público de estudiantes, pero una cuenta sin invitación aceptada o matrícula autorizada no obtiene mundo ni cursos. Aceptar una invitación estudiantil crea la membresía y la matrícula activa de forma idempotente; el acceso comienza solo tras completarse esa operación.
+- Cada mundo es Educativo o de Emprendimiento. La categoría pertenece al mundo, no al usuario; cambiarla será una operación administrativa excepcional. Una cuenta puede pertenecer a varios mundos, pero conserva un único rol global; una invitación de rol distinto se rechaza.
+- Las altas de estudiantes y docentes se realizan mediante invitación. Admin invita docentes a un mundo; cada docente obtiene un espacio privado dentro de ese mundo y crea allí los cursos que necesite. Admin o el docente propietario invitan estudiantes a cursos concretos; aceptar no concede acceso a otros cursos ni permite cambiar el rol global. La aceptación crea o reactiva de forma idempotente las membresías y matrículas correspondientes.
+- Un docente puede pertenecer a varios mundos con la misma cuenta y dispone de un espacio privado separado en cada mundo. Solo ve y administra sus propios cursos; Admin puede administrar todos los espacios del mundo. Los estudiantes solo ven los cursos con matrícula activa.
+- El docente gestiona el roster de sus cursos: ve únicamente estudiantes matriculados, puede invitar estudiantes por correo al curso y puede retirar su matrícula con motivo y auditoría, conservando el historial. No puede retirar al estudiante del mundo ni afectar sus matrículas en otros cursos. Admin conserva la administración global de membresías de mundo y puede intervenir en cualquier matrícula.
 - Admin mantiene un catálogo común de al menos diez valores, clasificados por nivel/edad. El docente selecciona los valores disponibles para su curso y no crea valores propios. Puntualidad es reservado y depende de QR; Responsabilidad siempre está disponible para acreditar misiones.
 - Para la evaluación educativa, el docente configura un peso positivo y una meta para cada valor activo. Cada valor se normaliza a 0–100 como `min(acumulado/meta, 1) × 100`; el resultado del curso es el promedio ponderado. El promedio conserva decimales. Admin configura tablas comunes de nota y maestría en escala 0–100, con rangos contiguos, sin huecos ni solapamientos, y puede aprobar excepciones por curso. La configuración vigente se aplica desde su fecha; cada evaluación histórica conserva la configuración con la que se calculó.
 - Emprendimiento presenta el Termómetro emprendedor, no el nivel de maestría. Su cálculo y umbrales son los establecidos en la sección de la Fase 5; no reutiliza la tabla de nota ni la de maestría.
@@ -107,7 +109,7 @@ Kairos es una aplicación React y TypeScript que utiliza Firebase Authentication
 
 - Crear una página de inicio pública, responsive y en español que explique qué es Kairos, para quién está pensado y qué ofrece a docentes, estudiantes e instituciones.
 - Presentar las capacidades existentes y las nuevas solo cuando estén disponibles; no anunciar como terminadas funciones que sigan en desarrollo.
-- Incluir llamadas a la acción claras para iniciar sesión, registrarse como estudiante o usar una invitación. El registro público no concede acceso a mundos ni cursos sin invitación aceptada o matrícula autorizada.
+- Incluir llamadas a la acción claras para iniciar sesión o solicitar/usar una invitación. No se ofrecen altas públicas con selección libre de rol o mundo.
 - Añadir secciones concisas de beneficios, funciones principales, flujo de uso y preguntas frecuentes/contacto si se confirma su contenido.
 - Mantener `/login` como ruta directa y accesible desde la landing.
 - Cambiar la ruta raíz pública para mostrar la landing cuando no hay sesión y dirigir a la experiencia autenticada adecuada cuando sí la hay; proteger las rutas de aplicación como hoy.
@@ -151,19 +153,23 @@ Kairos es una aplicación React y TypeScript que utiliza Firebase Authentication
 
 ### Fase 2 — Administración de estudiantes
 
-**Objetivo:** dar a Admin una sección central para encontrar y corregir asociaciones de estudiantes.
+**Objetivo:** dar a Admin una sección central para encontrar y corregir asociaciones de estudiantes, manteniendo la gestión cotidiana del roster en manos del docente propietario de cada curso.
 
 **Trabajo:**
 
 - Añadir ruta, menú y pantalla de gestión de estudiantes para Admin.
 - Incorporar búsqueda y filtros por nombre, correo, estado, mundo y curso.
 - Mostrar perfil, membresías, cursos inscritos, invitaciones y actividad relevante en una vista consolidada.
-- Permitir agregar o quitar membresías de mundo y matrículas, con confirmación y controles de acceso.
-- Registrar quién hizo cada cambio, cuándo y por qué; ofrecer historial de cambios.
+- Permitir a Admin agregar o quitar membresías de mundo y matrículas, con confirmación y controles de acceso.
+- Permitir al docente propietario ver solo los estudiantes matriculados en su curso, invitar estudiantes por correo a ese curso y retirar matrículas de su curso con motivo obligatorio.
+- No mostrar al docente estudiantes que solo pertenecen al mismo mundo o que están matriculados en cursos ajenos; no permitir inscripción directa o masiva que evite la invitación y aceptación por correo.
+- Registrar quién hizo cada cambio, cuándo y por qué; ofrecer historial de cambios para operaciones administrativas y de roster.
 - Detectar perfiles incompletos, cuentas con asociaciones dudosas, matrículas repetidas e invitaciones pendientes.
 - Evitar que una reasignación borre XP, progreso, historial o relaciones de otros cursos por accidente.
 
-**Criterio de aceptación:** Admin puede corregir la asociación de un alumno y añadirlo a otro mundo o curso manteniendo su UID y datos anteriores; el cambio queda auditado.
+**Criterio de aceptación:** Admin puede corregir asociaciones globales sin cambiar el UID ni borrar datos; un docente solo ve estudiantes matriculados en sus propios cursos, puede invitar y retirar matrículas de su curso sin afectar otras relaciones, y cada cambio queda auditado.
+
+**Estado de implementación local — 27 de octubre de 2026 (pendiente de despliegue):** se añadió una sección de administración exclusiva para Admin con búsqueda por nombre, correo y UID; filtros por estado, mundo y curso; perfil, XP, membresías, matrículas y alertas de asociaciones incompletas o repetidas. Admin puede activar/desactivar membresías y matrículas con motivo obligatorio; cada cambio y su registro inmutable de actor, fecha y motivo se escriben juntos. Las operaciones conservan el UID, XP y progreso. En la pantalla docente, el roster ahora se limita a matrículas activas del curso; las invitaciones pendientes se separan de los matriculados y se generan por correo. El docente propietario puede retirar una matrícula de su curso con motivo y auditoría, sin afectar la membresía del mundo ni otros cursos; las altas directas/masivas y la reactivación docente quedan bloqueadas por reglas. Se añadieron pruebas de alcance y auditoría. La implementación usa los registros de `enrollments` que se mantienen junto a las membresías canónicas por los flujos vigentes; las reglas reservan las consultas collection-group canónicas a Admin.
 
 ### Fase 3 — Alta de estudiantes y docentes mediante invitación
 
@@ -172,7 +178,7 @@ Kairos es una aplicación React y TypeScript que utiliza Firebase Authentication
 **Flujo de estudiantes recomendado:**
 
 1. Docente o Admin crea una invitación asociada a un curso y, por relación, a su mundo.
-2. Puede generar una invitación individual o cargar una lista de correos para invitaciones grupales.
+2. Puede generar una invitación individual por correo; la invitación grupal/carga masiva queda fuera de la primera versión.
 3. Kairos genera un enlace seguro asociado al destinatario y al curso.
 4. El alumno crea su cuenta o inicia sesión; si ya existe una cuenta, reutiliza la misma identidad.
 5. La invitación se valida, se crea la membresía correspondiente y se registra la matrícula de manera idempotente.
@@ -180,11 +186,12 @@ Kairos es una aplicación React y TypeScript que utiliza Firebase Authentication
 
 **Flujo de docentes recomendado:**
 
-1. Admin crea una invitación docente asociada a uno o más cursos específicos; no se concede acceso general al mundo ni a cursos futuros.
-2. La invitación establece el rol docente y el alcance autorizado; no ofrece al invitado controles para escoger rol, mundo o categoría.
+1. Admin crea una invitación docente por correo para un mundo específico; no se asigna un curso ni se concede acceso a cursos de otros docentes.
+2. La invitación establece el rol docente y el mundo autorizado; no ofrece al invitado controles para escoger rol, mundo o categoría.
 3. El docente crea su cuenta o inicia sesión y acepta con la identidad/correo destinatario; si ya tiene cuenta, conserva el mismo UID y las demás membresías.
-4. Al aceptar, se crea de forma idempotente la membresía docente y se habilita el dashboard correspondiente a la categoría del mundo.
-5. La categoría no tiene que ser una decisión que el docente tome ni un campo que configure. Sí se le informa el contexto y los cursos asignados para evitar confusión operativa.
+4. Al aceptar, se crea de forma idempotente la membresía docente en ese mundo y se habilita su espacio privado dentro de él.
+5. El docente puede crear cursos dentro de los mundos donde tiene membresía activa. Cada curso conserva su propietario, y solo ese docente y Admin pueden administrarlo; la categoría se hereda del mundo.
+6. Una invitación posterior a otro mundo reutiliza la misma cuenta y crea un espacio privado distinto para ese mundo.
 
 **Seguridad y operación:**
 
@@ -194,12 +201,18 @@ Kairos es una aplicación React y TypeScript que utiliza Firebase Authentication
 - La primera versión puede ofrecer copiar/compartir enlaces; el envío automático por correo puede incorporarse cuando exista un backend y proveedor de correo configurados.
 - Si se ofrece un código grupal, limitar duración y usos y no tratarlo como sustituto de una invitación vinculada a correo cuando se necesite verificar identidad.
 - Los registros públicos de docentes y estudiantes deben seguir políticas distintas; el alta de alumnos por invitación no debe abrir acceso de docente.
-- La invitación docente debe tener destinatario, emisor autorizado, mundo, rol, alcance, vencimiento, revocación y uso auditables. Aceptarla no debe permitir elevarse a Admin, cambiar el tipo de mundo ni ampliar el alcance concedido.
+- La invitación docente debe tener destinatario, emisor autorizado, mundo, rol, alcance, vencimiento, revocación y uso auditables. Aceptarla no debe permitir elevarse a Admin, cambiar el tipo de mundo ni ampliar el alcance concedido. No asigna cursos existentes.
+- La creación y lectura de cursos debe verificar membresía activa del docente en el mundo y propiedad del espacio. El cliente no debe permitir elegir otro mundo y Firestore debe rechazar cursos creados bajo mundos donde el docente no es miembro.
+- El roster docente se consulta desde matrículas activas del curso, no desde todos los estudiantes del mundo. Las invitaciones pendientes se muestran en una sección separada y nunca se presentan como matrículas ni dan acceso.
+- La invitación aceptada por estudiante es el mecanismo normal para matricular. Se elimina la inscripción directa y masiva desde la pantalla docente, para no saltarse la verificación de correo y aceptación.
+- El docente propietario puede desactivar solo la matrícula del estudiante en su curso, con motivo y registro inmutable de actor/fecha; el historial y las demás matrículas del estudiante permanecen. La retirada de una membresía de mundo o la intervención en cursos ajenos corresponde a Admin.
 - La lista de cursos del estudiante debe consultarse desde sus matrículas vigentes, no desde todos los cursos del mundo. La invitación pendiente no concede acceso hasta ser aceptada; invitaciones revocadas/vencidas y matrículas retiradas tampoco deben mostrar el curso ni permitir entrar por URL directa.
 - Aplicar el mismo control en dashboard, selector/listado de cursos, rutas de detalle, consultas de datos y reglas de lectura/escritura; ocultar tarjetas en la interfaz no constituye autorización.
 - Definir una transición para estudiantes existentes que hoy ven cursos por mundo: crear o revisar matrículas explícitas sin conceder automáticamente acceso a todos los cursos.
 
-**Criterio de aceptación:** un alumno nuevo o existente puede entrar al curso correcto con un enlace válido, sin elegir mundo ni crear una segunda cuenta; un docente nuevo o existente recibe solo el rol y el alcance autorizados, sin elegir mundo/categoría ni crear otra cuenta. Ambos pueden pertenecer a varios mundos con la misma identidad; aceptar/reintentar invitaciones no duplica membresías o matrículas y ningún usuario puede ampliar su acceso mediante una URL directa.
+**Criterio de aceptación:** un alumno nuevo o existente puede entrar al curso correcto con un enlace válido, sin elegir mundo ni crear una segunda cuenta; un docente nuevo o existente recibe el rol docente y un espacio privado en el mundo invitado, sin asignación de cursos ni creación de otra cuenta. Ambos pueden pertenecer a varios mundos con la misma identidad; aceptar/reintentar invitaciones no duplica membresías o matrículas y ningún usuario puede ampliar su acceso mediante una URL directa. Un docente no puede descubrir alumnos de otros cursos, gestionar cursos ajenos ni retirar a un estudiante del mundo o de otros cursos.
+
+**Estado de implementación local — 27 de octubre de 2026 (pendiente de despliegue):** se implementó la creación de invitaciones individuales por correo, con token aleatorio guardado como hash, vencimiento de hasta 30 días, revocación y copia del enlace. Las invitaciones de estudiantes son por curso y las de docentes por mundo; aceptar una invitación docente crea o reactiva la membresía de ese mundo, sin asignar cursos existentes. Las invitaciones docentes antiguas vinculadas a un curso se aceptan como membresía del mundo únicamente, sin conceder acceso a ese curso. Cada docente puede crear cursos en mundos donde tenga membresía activa; Admin conserva la administración de todos los cursos. El roster docente muestra matrículas activas del curso, permite invitar estudiantes por correo y retirar matrículas con motivo y auditoría. No se incluye carga masiva ni envío automático de correo. La aceptación admite crear una cuenta con correo/contraseña, iniciar sesión con correo/contraseña o continuar con Google; se mantienen las validaciones de correo, rol, vencimiento, uso único y alcance. Los cambios pasan las pruebas de reglas locales y build; quedan pendientes de despliegue.
 
 ### Fase 4 — Configuración de módulos por curso
 
@@ -207,28 +220,27 @@ Kairos es una aplicación React y TypeScript que utiliza Firebase Authentication
 
 **Interfaz:** agregar una sección de configuración del curso, accesible al crear y editar el curso.
 
-**Módulos iniciales a considerar:**
+**Módulos configurables en esta fase:**
 
-- Rankings: general, del curso y de Teams, seleccionables de acuerdo con las reglas aprobadas.
+- Rankings: general, del curso y de Teams.
 - Asistencia QR y Puntualidad automática.
 - Soft skills y tablero de valores.
 - Justificaciones.
 - Teams.
-- Kairos Gaming y sus plugins habilitados.
-- Misiones y tareas.
-- Etapas.
-- Bitácora o micro-misiones diarias.
-- Insignias y demás funciones existentes que el producto decida hacer opcionales.
+- Kairos Gaming (la configuración queda preparada; las dinámicas y plugins se implementan en su fase correspondiente).
 
 **Comportamiento:**
 
 - Persistir la configuración en el curso y presentar opciones con nombres claros, estado y descripción.
 - Aplicar la selección en navegación, botones, pantallas, consultas y validaciones de escritura; no limitarse a ocultar enlaces.
 - Validar que las actividades existentes sigan siendo consultables si un módulo se desactiva después de usarse.
-- Definir valores por defecto para cursos actuales y nuevos antes de activar la configuración.
+- Para cursos actuales sin configuración y cursos nuevos, los seis módulos comienzan habilitados.
 - Eliminar o deshabilitar opciones que dependan de otra función si su dependencia está apagada; por ejemplo, Puntualidad depende de QR.
+- Responsabilidad permanece habilitada para todos los cursos y se sigue acreditando mediante las misiones, aunque se desactive Soft skills.
 
 **Criterio de aceptación:** dos cursos pueden tener módulos diferentes y los roles correspondientes solo pueden usar los módulos habilitados, sin romper la consulta de datos históricos.
+
+**Estado de implementación local — pendiente de despliegue:** la configuración de los seis módulos se guarda en cada curso y está disponible al crear/editar cursos como docente y Admin. Los documentos antiguos sin `modules` se interpretan con todos los módulos habilitados. La navegación, rutas y acciones principales consultan la configuración; las reglas bloquean nuevas operaciones de QR, Soft skills (excepto Responsabilidad), justificaciones y Teams cuando el módulo está apagado, y mantienen accesibles los datos históricos. Se añadieron pruebas para módulos habilitados/deshabilitados, compatibilidad legacy y lecturas históricas. Las dinámicas de Kairos Gaming todavía no existen en la aplicación, por lo que su opción solo prepara la configuración para la fase de implementación del juego. Build y pruebas pasan; las reglas no se han desplegado.
 
 ### Fase 5 — Valores configurables y tablero de soft skills
 
@@ -433,7 +445,7 @@ La versión actualmente publicada es **3.0.2**. Se propone mantener la línea **
 | **3.4.0** | Modelo aditivo de identidad y membresías, con lectura/escritura compatibles y sin cambiar aún el acceso de todos los usuarios | 1 | Migración de prueba reconciliada; compatibilidad de datos antiguos y nuevos; permisos mínimos probados |
 | **3.5.0** | Herramientas de Admin para revisar y corregir membresías/matrículas; activar acceso explícito primero en cursos piloto | 1–2 | UID e historial preservados; lista y rutas de cursos aplican matrícula vigente; plan de vuelta atrás verificado |
 | **3.6.0** | Invitaciones de estudiantes con alta/matrícula idempotentes y acceso restringido al curso invitado | 3 | Probar invitación válida, expirada, revocada, reutilizada, correo distinto y reintentos; habilitar por cursos piloto |
-| **3.7.0** | Invitaciones docentes con rol y alcance limitado a cursos asignados | 3 | Probar usuarios nuevos y existentes, sin elevación de rol ni acceso a otros cursos; desplegar primero a un grupo controlado |
+| **3.7.0** | Invitaciones docentes por mundo, con espacio privado para crear cursos y sin asignación automática de cursos existentes | 3 | Probar usuarios nuevos/existentes, pertenencia a varios mundos, propiedad exclusiva de cursos, roster e invitaciones estudiantiles; desplegar primero a un grupo controlado |
 | **3.8.0** | Configuración de módulos por curso, inicialmente solo para módulos cuya activación y autorización estén completas | 4 | Cursos actuales reciben valores por defecto explícitos; rutas, consultas y escrituras validan el módulo; el historial sigue accesible al desactivarlo |
 | **3.9.0** | Catálogo de valores del curso y tablero educativo configurable, manteniendo el historial anterior | 5 | Catálogo y tablas cargados; cálculos validados con ejemplos y bordes; migración conciliada antes de activarse por curso |
 | **3.10.0** | Bitácora con valores del curso, asignaciones de actividades y racha por curso | 5 | La audiencia se aplica en consultas y reglas; la tarea no amplía destinatarios; cambios de audiencia preservan historial y entregas |
@@ -558,8 +570,10 @@ Estas recomendaciones son mejoras de plataforma y estabilidad; no deben retrasar
 
 ## Decisiones confirmadas para v4
 
-- Existen mundos Educativos y de Emprendimiento. La categoría se muestra como contexto y la determina el mundo asociado a la membresía; no se elige durante el registro. Cambiar la categoría de un mundo existente será una operación administrativa excepcional. Una misma cuenta puede participar en varios mundos y tener roles distintos según la membresía.
-- Admin invita docentes a cursos específicos. Docentes o Admin pueden invitar estudiantes. Las invitaciones se comparten por enlace o QR, sin envío automático de correo en v4. El registro público de estudiantes se conserva, pero una cuenta sin matrícula autorizada no pertenece a un mundo ni accede a cursos. Aceptar una invitación estudiantil crea matrícula activa de forma idempotente; el acceso comienza solo tras completar la aceptación.
+- Existen mundos Educativos y de Emprendimiento. La categoría se muestra como contexto y la determina el mundo asociado a la membresía; no se elige durante el registro. Cambiar la categoría de un mundo existente será una operación administrativa excepcional. Una misma cuenta puede participar en varios mundos con el mismo rol global; las invitaciones con un rol incompatible se rechazan.
+- Admin invita docentes a un mundo específico. Al aceptar, el docente obtiene un espacio privado dentro de ese mundo y puede crear los cursos que necesite allí; no se le asigna automáticamente a cursos existentes. Una misma cuenta puede aceptar invitaciones a varios mundos y mantiene un espacio privado separado en cada uno. Admin puede administrar todos los espacios del mundo.
+- Los estudiantes entran mediante invitación individual por correo a un curso específico; pueden invitar el docente propietario del curso o Admin. No hay inscripción directa ni masiva que evite aceptar el enlace. Las invitaciones se comparten por enlace, sin envío automático de correo ni carga masiva en esta primera versión. No hay alta pública: aceptar la invitación crea/reactiva las asociaciones autorizadas y el acceso comienza solo al completarse la aceptación.
+- El docente ve y gestiona únicamente estudiantes matriculados en sus cursos; no puede consultar listas de estudiantes del mundo ni matrículas de cursos ajenos. Puede retirar con motivo la matrícula de su curso, con auditoría y sin borrar historial ni afectar otras asociaciones. Admin conserva control global de membresías de mundo y puede intervenir en cualquier matrícula.
 - Admin mantiene un catálogo común de al menos diez valores clasificados por nivel/edad; cada docente selecciona los que habilita en su curso y no puede crear otros. Responsabilidad está disponible para misiones y Puntualidad es un valor reservado a QR.
 - En evaluación educativa, cada valor tiene una meta y un peso positivo configurados por el docente. Su puntuación es `min(acumulado/meta, 1) × 100`; el resultado es el promedio ponderado 0–100. Admin define tablas comunes de nota y maestría con rangos contiguos sin huecos ni solapamientos y puede aprobar excepciones por curso. Los cambios de metas/pesos se aplican desde su fecha y las evaluaciones históricas conservan la configuración usada.
 - El Termómetro emprendedor usa el cálculo aprobado de la Fase 5 y sustituye la presentación de maestría en mundos Emprendimiento, sin reutilizar las tablas educativas. Resiliencia, Iniciativa y Compañerismo son sus valores fijos de Proactividad en v4.
@@ -582,4 +596,4 @@ Estas tareas no son decisiones abiertas de producto; son datos y controles que d
 
 ## Resultado esperado
 
-Al completar el plan, Kairos tendrá mundos Educativos y de Emprendimiento; usuarios incorporados al mundo y rol correctos mediante invitaciones de estudiantes o docentes, sin elegir categoría al registrarse y con una identidad reutilizable entre mundos; cursos configurables por el docente; tableros de soft skills/maestría educativa y un Termómetro emprendedor basados en reglas de evaluación coherentes; valores de soft skills propios de cada curso, con Puntualidad reservada al QR; Bitácora vinculada a esos valores y asignable al curso completo o a estudiantes elegidos; misiones y tareas con asignaciones persistidas y aplicadas de forma consistente; una racha alimentada por el valor y las fuentes configurados; módulos activables por curso; Teams funcionales y puntuados por curso; dinámicas de Gaming extensibles cuyo nombre puede personalizarse sin cambiar sus reglas; y controles administrativos, históricos y automatizados para mantener la integridad de los datos y la puntuación.
+Al completar el plan, Kairos tendrá mundos Educativos y de Emprendimiento; usuarios incorporados al mundo y rol correctos mediante invitaciones de docentes por mundo y de estudiantes por curso, sin elegir categoría al registrarse y con una identidad reutilizable entre mundos; un espacio privado por docente dentro de cada mundo, con cursos propios y administración global para Admin; rosters limitados a la matrícula de cada curso, con invitaciones por correo y retiros de matrícula auditados sin afectar otros cursos; cursos configurables por el docente; tableros de soft skills/maestría educativa y un Termómetro emprendedor basados en reglas de evaluación coherentes; valores de soft skills propios de cada curso, con Puntualidad reservada al QR; Bitácora vinculada a esos valores y asignable al curso completo o a estudiantes elegidos; misiones y tareas con asignaciones persistidas y aplicadas de forma consistente; una racha alimentada por el valor y las fuentes configurados; módulos activables por curso; Teams funcionales y puntuados por curso; dinámicas de Gaming extensibles cuyo nombre puede personalizarse sin cambiar sus reglas; y controles administrativos, históricos y automatizados para mantener la integridad de los datos y la puntuación.

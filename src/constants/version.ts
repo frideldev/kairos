@@ -3,7 +3,7 @@
  */
 export const PROJECT_INFO = {
   name: 'Kairos',
-  currentVersion: '3.2.0',
+  currentVersion: '3.3.0',
   developer: 'Fridel Baldiviezo',
   year: 2026,
   description: 'Plataforma Gamificada de Evaluacion del Ser'
@@ -38,6 +38,37 @@ export interface Version {
  * Las versiones más recientes aparecen primero
  */
 export const VERSION_HISTORY: Version[] = [
+  {
+    version: '3.3.0',
+    date: '27 de Octubre, 2026',
+    title: 'Administración central de estudiantes e invitaciones para matriculacion',
+    changes: [
+       {
+        category: 'feature',
+        description: 'Admin y docentes pueden generar invitaciones individuales con alcance limitado a cursos, vencimiento, revocación y aceptación segura',
+      },
+      {
+        category: 'improvement',
+        description: 'Las cuentas nuevas se crean mediante invitación y conservan un único rol global; la aceptación crea las asociaciones autorizadas de forma atómica',
+      },
+      {
+        category: 'fix',
+        description: 'Las reglas de Firestore restringen la creación de perfiles y el acceso de docentes a invitaciones y cursos asignados',
+      },
+      {
+        category: 'feature',
+        description: 'Nueva sección exclusiva de Admin para buscar estudiantes y gestionar sus membresías por mundo y matrículas por curso',
+      },
+      {
+        category: 'improvement',
+        description: 'Los cambios de asociaciones requieren confirmación y motivo, y conservan un historial inmutable con actor y fecha',
+      },
+      {
+        category: 'fix',
+        description: 'La gestión de estudiantes conserva UID, XP e historial, y alerta sobre perfiles incompletos y asociaciones repetidas o dudosas',
+      },
+    ],
+  },
   {
     version: '3.2.0',
     date: '26 de Octubre, 2026',

@@ -9,29 +9,7 @@ export type VerificationStatus = 'pending' | 'approved' | 'rejected';
 
 export type GuardianType = 'ignis' | 'zara' | 'petra' | 'luna' | 'flora' | 'nox';
 
-export interface StreakActivityEntry {
-  date: string;                                              // "YYYY-MM-DD"
-  triggers: ('qr' | 'daily_mission' | 'mission_delivery')[]; // qué contó ese día
-  justified: boolean;                                        // día con justificación activa
-  shield_used: boolean;                                      // escudo consumido ese día
-}
-
-export interface StreakData {
-  current_streak: number;          // días consecutivos activos
-  longest_streak: number;          // récord histórico
-  last_streak_date: string;        // "YYYY-MM-DD" — último día que sumó a racha
-
-  streak_shield_count: number;     // escudos disponibles (máx 3)
-  shield_purchases_total?: number;
-  shield_active_until?: string;    // ISO date — si hay un escudo activo ahora
-  shield_used_dates: string[];     // historial de fechas en que se usó escudo
-
-  milestones_reached: number[];    // ej: [7, 14, 30]
-  total_streak_days: number;       // suma histórica de todos los días de racha
-
-  // Últimos 60 días para heatmap (~3KB, vive dentro del doc users)
-  activity_log: StreakActivityEntry[];
-}
+export type { StreakActivityEntry, StreakData } from '../../shared/domain/course-streak';
 
 export interface User {
   id: string;

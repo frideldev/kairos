@@ -4,7 +4,7 @@ import test from 'node:test';
 import * as ts from 'typescript';
 
 const source = await readFile(
-  new URL('../src/utils/course-xp-ranking.ts', import.meta.url),
+  new URL('../shared/domain/course-xp-ranking.ts', import.meta.url),
   'utf8'
 );
 const javascript = ts.transpileModule(source, {

@@ -17,7 +17,7 @@ import { courseService } from '../../services/course.service';
 import { enrollmentService } from '../../services/enrollment.service';
 import { missionService } from '../../services/mission.service';
 import { progressService } from '../../services/progress.service';
-import { cachedFetch, CACHE_TTL } from '../../utils/sessionCache';
+import { fetchWithQueryCache, QUERY_STALE_TIME } from '../../hooks/queries/useQueryData';
 import LeaderboardTable from '../../components/LeaderboardTable';
 import TeamLeaderboard from '../../components/TeamLeaderboard';
 import type { User } from '../../types/user.types';
@@ -100,7 +100,7 @@ export default function EstudianteRankingCurso() {
       setLoading(true);
 
       // Load course — caché 5 min
-      const courseData = await cachedFetch(`course_${courseId}`, CACHE_TTL.CONTENT, () => courseService.getById(courseId));
+      const courseData = await fetchWithQueryCache(['courses', courseId], QUERY_STALE_TIME.CONTENT, () => courseService.getById(courseId));
       if (!courseData) {
         navigate('/estudiante/ranking');
         return;
@@ -123,7 +123,7 @@ export default function EstudianteRankingCurso() {
       
       // ✅ SPRINT 1+3: getByRole + caché 90 s
       const rankWorldId = userProfile.world_id || '';
-      const allStudentsInWorld = await cachedFetch(`users_role_estudiante_${rankWorldId}`, CACHE_TTL.RANKING, () => userService.getByRole(rankWorldId, 'estudiante'));
+      const allStudentsInWorld = await fetchWithQueryCache(['users', 'role', 'estudiante', rankWorldId], QUERY_STALE_TIME.RANKING, () => userService.getByRole(rankWorldId, 'estudiante'));
       const students = allStudentsInWorld.filter(u => enrolledUserIds.includes(u.id));
       
       console.log('Total students in world:', allStudentsInWorld.length);

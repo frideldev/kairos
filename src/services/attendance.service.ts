@@ -22,6 +22,8 @@ import type {
   AttendanceRecord,
   AttendanceWithStudent
 } from '../types/class-session.types';
+import { FEATURE_FLAGS } from '../config/features';
+import { attendanceCfService } from './attendance-cf.service';
 import { ClassSessionService } from './class-session.service';
 import { SoftSkillService } from '../services/soft-skill.service';
 import { StreakService } from '../services/streak.service';
@@ -49,6 +51,10 @@ export class AttendanceService {
     debugInfo?: Record<string, unknown> | null;
   }> {
     try {
+      if (FEATURE_FLAGS.USE_CF_ATTENDANCE) {
+        return await attendanceCfService.recordAttendance({ qrToken });
+      }
+
       // Validar QR y obtener sesión
       const validation = await ClassSessionService.validateQRToken(qrToken, studentId);
       
@@ -210,6 +216,33 @@ export class AttendanceService {
         message: 'Error al registrar asistencia. Intenta nuevamente.'
       };
     }
+  }
+
+  static async recordAttendanceByCode(
+    sessionCode: string,
+    studentId: string
+  ): Promise<{
+    success: boolean;
+    is_punctual: boolean;
+    xp_earned: number;
+    message: string;
+    attendance?: AttendanceRecord;
+    debugInfo?: Record<string, unknown> | null;
+  }> {
+    if (FEATURE_FLAGS.USE_CF_ATTENDANCE) {
+      return attendanceCfService.recordAttendance({ sessionCode });
+    }
+
+    const session = await ClassSessionService.getSessionByCode(sessionCode, studentId);
+    if (!session) {
+      return {
+        success: false,
+        is_punctual: false,
+        xp_earned: 0,
+        message: 'Código inválido o la sesión no está activa. Verifica con tu docente.'
+      };
+    }
+    return this.recordAttendance(session.qr_token, studentId);
   }
 
   /**
@@ -440,6 +473,11 @@ export class AttendanceService {
     const normalizedReason = reason.trim();
     if (normalizedReason.length < 3 || normalizedReason.length > 500) {
       throw new Error('El motivo debe tener entre 3 y 500 caracteres');
+    }
+
+    if (FEATURE_FLAGS.USE_CF_ATTENDANCE) {
+      await attendanceCfService.adjustAttendance(attendanceId, action, normalizedReason);
+      return;
     }
 
     const attendanceRef = doc(db, this.COLLECTION, attendanceId);

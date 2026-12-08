@@ -8,12 +8,14 @@ import {
   Timestamp,
   where
 } from 'firebase/firestore';
+import { FEATURE_FLAGS } from '../config/features';
 import { db } from '../config/firebase';
-import type { StreakData, StreakActivityEntry } from '../types/user.types';
-import { applyCourseStreakActivity } from '../utils/course-streak';
+import { streaksCfService } from './streaks-cf.service';
+import type { StreakData, StreakActivityEntry, StreakTrigger } from '../../shared/domain/course-streak';
+import { applyCourseStreakActivity } from '../../shared/domain/course-streak';
 import { courseXPEntry, courseXPEntryRef } from './course-xp.service';
 
-export type StreakTrigger = 'qr' | 'daily_mission' | 'mission_delivery';
+export type { StreakTrigger };
 export type CourseStreakRecord = StreakData & {
   user_id: string;
   course_id: string;
@@ -152,6 +154,10 @@ export class StreakService {
     userId: string,
     courseId: string
   ): Promise<{ success: boolean; message: string }> {
+    if (FEATURE_FLAGS.USE_CF_STREAKS) {
+      return streaksCfService.buyShield(courseId);
+    }
+
     try {
       const userReference = doc(db, this.USERS, userId);
       const reference = streakRef(userId, courseId);
@@ -230,6 +236,10 @@ export class StreakService {
     userId: string,
     courseId: string
   ): Promise<{ success: boolean; message: string }> {
+    if (FEATURE_FLAGS.USE_CF_STREAKS) {
+      return streaksCfService.activateShield(courseId);
+    }
+
     try {
       const reference = streakRef(userId, courseId);
       return await runTransaction(db, async transaction => {

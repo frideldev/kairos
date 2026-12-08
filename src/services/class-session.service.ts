@@ -15,6 +15,8 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import type { ClassSession, ScanQRResponse } from '../types/class-session.types';
+import { FEATURE_FLAGS } from '../config/features';
+import { attendanceCfService } from './attendance-cf.service';
 import { enrollmentService } from './enrollment.service';
 import { nanoid } from 'nanoid';
 import QRCode from 'qrcode';
@@ -45,6 +47,19 @@ export class ClassSessionService {
     }
   ): Promise<{ session: ClassSession; qr_code: string }> {
     try {
+      if (FEATURE_FLAGS.USE_CF_ATTENDANCE) {
+        const session = await attendanceCfService.createSession(courseId, sessionData);
+        const qrCodeDataURL = await QRCode.toDataURL(session.qr_token, {
+          width: 400,
+          margin: 2,
+          color: {
+            dark: '#000000',
+            light: '#FFFFFF'
+          }
+        });
+        return { session, qr_code: qrCodeDataURL };
+      }
+
       // Generar token único para el QR
       const qrToken = nanoid(16);
 
@@ -493,12 +508,16 @@ export class ClassSessionService {
    */
   static async regenerateQR(sessionId: string): Promise<string> {
     try {
-      const newToken = nanoid(16);
-      const sessionRef = doc(db, this.COLLECTION, sessionId);
-      
-      await updateDoc(sessionRef, {
-        qr_token: newToken
-      });
+      const newToken = FEATURE_FLAGS.USE_CF_ATTENDANCE
+        ? await attendanceCfService.rotateQr(sessionId)
+        : nanoid(16);
+
+      if (!FEATURE_FLAGS.USE_CF_ATTENDANCE) {
+        const sessionRef = doc(db, this.COLLECTION, sessionId);
+        await updateDoc(sessionRef, {
+          qr_token: newToken
+        });
+      }
 
       const qrCodeDataURL = await QRCode.toDataURL(newToken, {
         width: 400,

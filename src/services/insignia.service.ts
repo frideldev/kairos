@@ -8,7 +8,9 @@ import {
   runTransaction,
   type Transaction
 } from 'firebase/firestore';
+import { FEATURE_FLAGS } from '../config/features';
 import { db } from '../config/firebase';
+import { softSkillsCfService } from './soft-skills-cf.service';
 import { getSoftSkillXPDocumentId } from '../utils/course-value-xp';
 import type { 
   SoftSkillXP, 
@@ -187,6 +189,11 @@ export class InsigniaService {
    * Otorgar XP manual a una insignia heredada.
    */
   static async grantManualBadge(data: GrantManualXPData): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SOFT_SKILLS) {
+      await softSkillsCfService.grantBadgeInsignia(data);
+      return;
+    }
+
     try {
       const badgeConfig = BADGES_CONFIG[data.skill_type];
       const logRef = doc(collection(db, this.LOG_COLLECTION));

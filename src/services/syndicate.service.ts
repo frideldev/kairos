@@ -11,7 +11,9 @@ import {
   QueryConstraint,
   increment
 } from 'firebase/firestore';
+import { FEATURE_FLAGS } from '../config/features';
 import { syndicatesCollection, serverTimestamp } from '../config/firebase';
+import { syndicatesCfService } from './syndicates-cf.service';
 import type { Syndicate, CreateSyndicate, UpdateSyndicate } from '../types/syndicate.types';
 
 // Generate random invite code
@@ -27,6 +29,10 @@ const generateInviteCode = (): string => {
 export const syndicateService = {
   // Create
   async create(data: CreateSyndicate): Promise<string> {
+    if (FEATURE_FLAGS.USE_CF_SYNDICATE) {
+      return syndicatesCfService.createSyndicate(data);
+    }
+
     const syndicateData = {
       ...data,
       invite_code: generateInviteCode(),
@@ -81,6 +87,11 @@ export const syndicateService = {
 
   // Update
   async update(id: string, data: UpdateSyndicate): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SYNDICATE && data.total_xp === undefined) {
+      await syndicatesCfService.updateSyndicate(id, data);
+      return;
+    }
+
     const docRef = doc(syndicatesCollection, id);
     await updateDoc(docRef, {
       ...data,

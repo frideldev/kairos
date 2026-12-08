@@ -12,7 +12,9 @@ import {
   serverTimestamp,
   type Transaction
 } from 'firebase/firestore';
+import { FEATURE_FLAGS } from '../config/features';
 import { auth, db } from '../config/firebase';
+import { softSkillsCfService } from './soft-skills-cf.service';
 import {
   applyConfiguredValueRankingAward,
   prepareConfiguredValueRankingAward
@@ -374,6 +376,11 @@ export class SoftSkillService {
    * Otorgar XP manual (innovación o resiliencia)
    */
   static async grantManualXP(data: GrantManualXPData): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SOFT_SKILLS) {
+      await softSkillsCfService.grantBadgeInsignia(data);
+      return;
+    }
+
     try {
       const logRef = doc(collection(db, this.LOG_COLLECTION));
       await runTransaction(db, async (transaction) => {
@@ -474,6 +481,11 @@ export class SoftSkillService {
       reason.length > 500
     ) {
       throw new Error('Los datos del reconocimiento manual no son válidos.');
+    }
+
+    if (FEATURE_FLAGS.USE_CF_SOFT_SKILLS) {
+      await softSkillsCfService.grantSkillXp(data);
+      return;
     }
 
     try {

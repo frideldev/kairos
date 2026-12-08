@@ -15,9 +15,14 @@ import {
 } from 'firebase/firestore';
 import { progressCollection, serverTimestamp, toTimestamp, db } from '../config/firebase';
 import type { Progress, CreateProgressData, UpdateProgressData } from '../types/progress.types';
+import { FEATURE_FLAGS } from '../config/features';
+import { missionsCfService } from './missions-cf.service';
 import { SoftSkillService } from './soft-skill.service';
 import { StreakService } from './streak.service';
 import { courseXPEntry, courseXPEntryRef } from './course-xp.service';
+
+const isMissionsCfEnabled = () =>
+  FEATURE_FLAGS.USE_CF_MISSIONS || FEATURE_FLAGS.USE_CF_APPROVAL;
 
 /** Contexto para actualizar el badge de Responsabilidad al completar una tarea */
 export interface ResponsabilidadCtx {
@@ -104,6 +109,11 @@ export const progressService = {
     syndicateXpEnabled: boolean,
     responsabilidadCtx?: ResponsabilidadCtx
   ): Promise<void> {
+    if (isMissionsCfEnabled()) {
+      await missionsCfService.submitTask(progressId);
+      return;
+    }
+
     const progressRef = doc(progressCollection, progressId);
     const progressSnapshot = await getDoc(progressRef);
     if (!progressSnapshot.exists()) throw new Error('No se encontró el progreso de la tarea.');
@@ -200,6 +210,11 @@ export const progressService = {
     xpReward: number,
     responsabilidadCtx?: ResponsabilidadCtx
   ): Promise<void> {
+    if (isMissionsCfEnabled()) {
+      await missionsCfService.submitTask(progressId);
+      return;
+    }
+
     const isOnTime = responsabilidadCtx
       ? new Date() <= responsabilidadCtx.missionEndTime.toDate()
       : undefined;
@@ -224,6 +239,11 @@ export const progressService = {
     syndicateXpEnabled: boolean,
     docenteId: string
   ): Promise<void> {
+    if (isMissionsCfEnabled()) {
+      await missionsCfService.approveTask(progressId);
+      return;
+    }
+
     // Leer el progreso antes de la transacción para obtener datos de responsabilidad
     const progressRef = doc(progressCollection, progressId);
     const progressSnap = await getDoc(progressRef);
@@ -316,6 +336,11 @@ export const progressService = {
     docenteId: string,
     reason?: string
   ): Promise<void> {
+    if (isMissionsCfEnabled()) {
+      await missionsCfService.rejectTask(progressId, reason);
+      return;
+    }
+
     const progressRef = doc(progressCollection, progressId);
     await updateDoc(progressRef, {
       approval_status: 'rejected',
@@ -346,6 +371,11 @@ export const progressService = {
     syndicateId: string | null,
     syndicateXpEnabled: boolean
   ): Promise<void> {
+    if (isMissionsCfEnabled()) {
+      await missionsCfService.awardManualXp(userId, missionId, customXP);
+      return;
+    }
+
     const missionSnapshot = await getDoc(doc(db, 'missions', missionId));
     if (!missionSnapshot.exists()) throw new Error('No se encontró la misión.');
     const eventRef = doc(collection(db, 'course_xp_ledger'));

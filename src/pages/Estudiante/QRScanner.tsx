@@ -3,6 +3,7 @@ import { QrCode, Camera, CheckCircle, XCircle, Clock } from 'lucide-react';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 import type { IScannerControls } from '@zxing/browser';
 import { DecodeHintType, BarcodeFormat } from '@zxing/library';
+import { FEATURE_FLAGS } from '../../config/features';
 import { AttendanceService } from '../../services/attendance.service';
 import { ClassSessionService } from '../../services/class-session.service';
 import { useAuth } from '../../hooks/useAuth';
@@ -222,6 +223,22 @@ export const QRScanner: React.FC = () => {
 
     try {
       if (/^\d{6}$/.test(input)) {
+        if (FEATURE_FLAGS.USE_CF_ATTENDANCE) {
+          setLoading(true);
+          try {
+            const response = await AttendanceService.recordAttendanceByCode(input, userProfile.id);
+            setResult({
+              success: response.success,
+              is_punctual: response.is_punctual,
+              xp_earned: response.xp_earned,
+              message: response.message
+            });
+          } finally {
+            setLoading(false);
+          }
+          return;
+        }
+
         const session = await ClassSessionService.getSessionByCode(input, userProfile.id);
         if (!session) {
           setResult({

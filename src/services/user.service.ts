@@ -12,7 +12,9 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import type { DocumentData } from 'firebase/firestore';
+import { FEATURE_FLAGS } from '../config/features';
 import { db, usersCollection, serverTimestamp } from '../config/firebase';
+import { accessCfService } from './access-cf.service';
 import type { User, CreateUserData, UpdateUserData } from '../types/user.types';
 
 const getMembershipRef = (userId: string, worldId: string) =>
@@ -211,6 +213,11 @@ export const userService = {
   },
 
   async approveDocente(docenteId: string, adminId: string): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_INVITATIONS) {
+      await accessCfService.approveDocente(docenteId);
+      return;
+    }
+
     const docRef = doc(usersCollection, docenteId);
     await this.update(docenteId, {
       is_active: true,
@@ -224,6 +231,11 @@ export const userService = {
   },
 
   async rejectDocente(docenteId: string, reason: string, adminId: string): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_INVITATIONS) {
+      await accessCfService.rejectDocente(docenteId, reason);
+      return;
+    }
+
     const docRef = doc(usersCollection, docenteId);
     await this.update(docenteId, {
       is_active: false,

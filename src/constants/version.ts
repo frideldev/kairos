@@ -3,7 +3,7 @@
  */
 export const PROJECT_INFO = {
   name: 'Kairos',
-  currentVersion: '4.1.1',
+  currentVersion: '4.2.0',
   developer: 'Fridel Baldiviezo',
   year: 2026,
   description: 'Plataforma Gamificada de Evaluacion del Ser'
@@ -38,6 +38,29 @@ export interface Version {
  * Las versiones más recientes aparecen primero
  */
 export const VERSION_HISTORY: Version[] = [
+  {
+    version: '4.2.0',
+    date: '8 de Diciembre, 2026',
+    title: 'Arquitectura Cloud Functions v2, Seguridad Transaccional y Rendimiento',
+    changes: [
+      {
+        category: 'fix',
+        description: 'Migración del núcleo operativo a 8 Cloud Functions v2 con validación estricta en servidor (reloj oficial para asistencia QR, entregas puntuales, permisos por rol y control de accesos)'
+      },
+      {
+        category: 'improvement',
+        description: 'Operaciones atómicas en base de datos: el registro de asistencia, aprobación de misiones, Bitácora del Héroe, Termómetro Emprendedor y rachas por curso se procesan en una sola transacción sin desincronizaciones'
+      },
+      {
+        category: 'feature',
+        description: 'Optimización de carga y consumo en la nube mediante caché inteligente con TanStack Query, carga diferida de guardianes y modularización de paneles de monitoreo y misiones'
+      },
+      {
+        category: 'feature',
+        description: 'Endurecimiento de reglas de seguridad de Firestore y control de concurrencia para soportar escaneos QR simultáneos en aula'
+      }
+    ]
+  },
   {
     version: '4.1.1',
     date: '16 de Noviembre, 2026',

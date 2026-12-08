@@ -88,10 +88,15 @@ export default function CursoDetail() {
         console.error('Error loading docente:', error);
       }
 
-      // Count students
-      const count = await enrollmentService.countStudentsInCourse(courseId);
-      setStudentCount(count);
-      console.log('👥 CursoDetail: Estudiantes inscritos:', count);
+      // Count students (non-blocking: legacy rules restrict collectionGroup('courses') when rankings module is off)
+      try {
+        const count = await enrollmentService.countStudentsInCourse(courseId);
+        setStudentCount(count);
+        console.log('👥 CursoDetail: Estudiantes inscritos:', count);
+      } catch (countError) {
+        console.warn('⚠️ CursoDetail: No se pudo contar estudiantes inscritos:', countError);
+        setStudentCount(0);
+      }
 
       // Load missions with progress
       const missionsData = await missionService.getByCourseId(courseId);

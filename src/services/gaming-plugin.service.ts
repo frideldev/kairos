@@ -22,7 +22,9 @@ import type {
   GamingPluginStatus
 } from '../types/gaming-plugin.types';
 import { GAMING_PLUGIN_CATALOG, getGamingPluginDefinition } from '../constants/gamingPlugins';
+import { FEATURE_FLAGS } from '../config/features';
 import { db } from '../config/firebase';
+import { gamingPluginsCfService } from './gaming-plugins-cf.service';
 import { courseTeamMembershipService } from './course-team-membership.service';
 import { courseXPEntry, courseXPEntryRef } from './course-xp.service';
 import { syndicateService } from './syndicate.service';
@@ -116,6 +118,11 @@ async function updateDraft(
   draft: GamingPluginInstanceDraft,
   actorId: string
 ): Promise<void> {
+  if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+    await gamingPluginsCfService.updateDraft(instanceId, draft);
+    return;
+  }
+
   const reference = instanceRef(instanceId);
   await runTransaction(db, async transaction => {
     const snapshot = await transaction.get(reference);
@@ -150,6 +157,11 @@ async function transitionInstance(
   nextStatus: GamingPluginStatus,
   actorId: string
 ): Promise<void> {
+  if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+    await gamingPluginsCfService.transitionInstance(instanceId, nextStatus);
+    return;
+  }
+
   const reference = instanceRef(instanceId);
   if (nextStatus === 'open' || nextStatus === 'closed') {
     const snapshot = await getDoc(reference);
@@ -346,6 +358,11 @@ async function transitionInstance(
     }
 
     async function closeCompetitiveAudit(instanceId: string, actorId: string): Promise<void> {
+      if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+        await gamingPluginsCfService.transitionInstance(instanceId, 'closed');
+        return;
+      }
+
       const reference = instanceRef(instanceId);
       const participants = await gamingPluginService.getParticipants(instanceId);
       if (participants.length === 0 || participants.some(participant => participant.status !== 'scored')) {
@@ -455,6 +472,11 @@ async function transitionInstance(
       auditedTeamId: string,
       actorId: string
     ): Promise<void> {
+      if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+        await gamingPluginsCfService.recordReward(instanceId, auditedTeamId);
+        return;
+      }
+
       const participantDocument = participantRef(instanceId, auditedTeamId);
       const eventDocument = rewardRef(instanceId, auditedTeamId);
       const instanceDocument = instanceRef(instanceId);
@@ -779,6 +801,11 @@ export const gamingPluginService = {
   },
 
   async setCatalogEnabled(pluginId: string, isEnabled: boolean, actorId: string): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+      await gamingPluginsCfService.setCatalogEnabled(pluginId, isEnabled);
+      return;
+    }
+
     if (!getGamingPluginDefinition(pluginId)) throw new Error('Plugin desconocido.');
     const reference = catalogRef(pluginId);
     await runTransaction(db, async transaction => {
@@ -817,6 +844,11 @@ export const gamingPluginService = {
     isEnabled: boolean,
     actorId: string
   ): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+      await gamingPluginsCfService.setCoursePluginEnabled(courseId, pluginId, isEnabled);
+      return;
+    }
+
     if (!getGamingPluginDefinition(pluginId)) throw new Error('Plugin desconocido.');
     const reference = coursePluginRef(courseId, pluginId);
     await runTransaction(db, async transaction => {
@@ -870,6 +902,10 @@ export const gamingPluginService = {
     draft: GamingPluginInstanceDraft,
     actorId: string
   ): Promise<string> {
+    if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+      return gamingPluginsCfService.createInstance(courseId, pluginId, draft);
+    }
+
     validateDraft(pluginId, draft);
     const definition = getGamingPluginDefinition(pluginId);
     if (!definition) throw new Error('Plugin desconocido.');
@@ -927,6 +963,10 @@ export const gamingPluginService = {
   updateDraft,
   transitionInstance,
   submitWork(instanceId: string, teamId: string, actorId: string, text: string, evidence: string) {
+    if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+      return gamingPluginsCfService.submitWork(instanceId, teamId, text, evidence);
+    }
+
     const normalizedText = text.trim();
     const normalizedEvidence = evidence.trim();
     if (normalizedText.length < 3 || normalizedText.length > 3000 ||
@@ -946,6 +986,10 @@ export const gamingPluginService = {
     );
   },
   acceptSubmission(instanceId: string, teamId: string, actorId: string) {
+    if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+      return gamingPluginsCfService.acceptSubmission(instanceId, teamId);
+    }
+
     return updateAuditParticipant(
       instanceId, teamId, actorId, 'accepted', ['submitted'], 'accepted',
       { audit_decision: 'accepted', audit_by: actorId, audit_at: serverTimestamp() },
@@ -960,6 +1004,10 @@ export const gamingPluginService = {
     reason: string,
     evidence: string
   ) {
+    if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+      return gamingPluginsCfService.objectSubmission(instanceId, teamId, reason, evidence);
+    }
+
     const normalizedReason = reason.trim();
     const normalizedEvidence = evidence.trim();
     if (normalizedReason.length < 3 || normalizedReason.length > 2000 ||
@@ -987,6 +1035,16 @@ export const gamingPluginService = {
     response: string,
     evidence: string
   ) {
+    if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+      return gamingPluginsCfService.respondToObjection(
+        instanceId,
+        teamId,
+        decision,
+        response,
+        evidence
+      );
+    }
+
     const normalizedResponse = response.trim();
     const normalizedEvidence = evidence.trim();
     if (decision === 'disputed' &&
@@ -1018,6 +1076,10 @@ export const gamingPluginService = {
     resolution: 'founded' | 'unfounded',
     note: string
   ) {
+    if (FEATURE_FLAGS.USE_CF_GAMING_PLUGINS) {
+      return gamingPluginsCfService.resolveObjection(instanceId, teamId, resolution, note);
+    }
+
     const normalizedNote = note.trim();
     if (normalizedNote.length < 3 || normalizedNote.length > 2000) {
       throw new Error('La resolución docente requiere un motivo de 3 a 2000 caracteres.');

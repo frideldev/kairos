@@ -13,6 +13,13 @@ import type {
   ClassSession
 } from '../../types/class-session.types';
 import type { StageWithMissions } from '../../types/stage.types';
+import { CreateSessionModal } from '../../components/Docente/Sessions/CreateSessionModal';
+import { EditSessionModal } from '../../components/Docente/Sessions/EditSessionModal';
+import {
+  AttendanceAdjustmentModal,
+  AttendanceDetailModal,
+  RegeneratedQrModal,
+} from '../../components/Docente/Sessions/AttendanceDetailModals';
 
 interface SessionWithAttendances {
   session: ClassSession;
@@ -524,420 +531,73 @@ export const SessionManagement: React.FC = () => {
         </button>
       </div>
 
-      {/* Create Session Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-        <div className="bg-white rounded-lg max-w-md w-full max-h-[90vh] flex flex-col">
-            <div className="px-6 pt-6 pb-4 border-b border-gray-200 shrink-0">
-              <h2 className="text-2xl font-bold">Crear Nueva Sesión</h2>
-            </div>
-            
-            {!qrCodeImage ? (
-              <form onSubmit={handleCreateSession} className="flex flex-col flex-1 min-h-0">
-                <div className="overflow-y-auto flex-1 px-6 py-4">
-                <div className="space-y-4">
-                  {/* 🆕 Etapa (opcional) */}
-                  {stages.length > 0 && (
-                    <div>
-                      <label className="block text-sm font-medium mb-1">
-                        <span className="flex items-center gap-1"><CalendarRange className="w-4 h-4" /> Etapa (opcional)</span>
-                      </label>
-                      <select
-                        value={selectedStageId}
-                        onChange={(e) => setSelectedStageId(e.target.value)}
-                        className="w-full border rounded-lg px-3 py-2"
-                      >
-                        <option value="">Sin etapa</option>
-                        {stages.map(s => (
-                          <option key={s.id} value={s.id}>
-                            {s.status === 'active' ? '🟢' : s.status === 'upcoming' ? '🔵' : '📦'} {s.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1">Número de Sesión</label>
-                    <input
-                      type="number"
-                      value={sessionNumber}
-                      onChange={(e) => setSessionNumber(Number(e.target.value))}
-                      className="w-full border rounded-lg px-3 py-2"
-                      required
-                    />
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium mb-1">Título</label>
-                    <input
-                      type="text"
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="Ej: Clase 1: Introducción"
-                      className="w-full border rounded-lg px-3 py-2"
-                      required
-                    />
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium mb-1">Descripción (opcional)</label>
-                    <textarea
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Descripción de la sesión..."
-                      className="w-full border rounded-lg px-3 py-2"
-                      rows={3}
-                    />
-                  </div>
-                  
-                  {/* 🆕 Nuevos campos de fecha/hora */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium mb-1">📅 Fecha de Clase</label>
-                      <input
-                        type="date"
-                        value={sessionDate}
-                        onChange={(e) => setSessionDate(e.target.value)}
-                        className="w-full border rounded-lg px-3 py-2"
-                        required
-                      />
-                    </div>
-                    
-                    <div>
-                      <label className="block text-sm font-medium mb-1">⏰ Hora de Inicio</label>
-                      <input
-                        type="time"
-                        value={sessionTime}
-                        onChange={(e) => setSessionTime(e.target.value)}
-                        step="60"
-                        className="w-full border rounded-lg px-3 py-2"
-                        required
-                      />
-                    </div>
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium mb-1">
-                      ⏱️ Tolerancia Adicional (minutos)
-                    </label>
-                    <select
-                      value={qrValidDuration}
-                      onChange={(e) => setQrValidDuration(Number(e.target.value))}
-                      className="w-full border rounded-lg px-3 py-2"
-                      required
-                    >
-                      <option value={0}>0 minutos (sin tolerancia)</option>
-                      <option value={5}>5 minutos</option>
-                      <option value={10}>10 minutos</option>
-                      <option value={15}>15 minutos</option>
-                      <option value={20}>20 minutos</option>
-                      <option value={30}>30 minutos</option>
-                    </select>
-                    {sessionDate && sessionTime && (
-                      <p className="text-xs text-blue-600 mt-1">
-                        💡 Inicio de clase: {new Date(`${sessionDate}T${sessionTime}`).toLocaleTimeString('es-BO', { 
-                          hour: '2-digit', 
-                          minute: '2-digit',
-                          timeZone: 'America/La_Paz'
-                        })} {qrValidDuration > 0 ? `| XP de puntualidad hasta: ${
-                          new Date(new Date(`${sessionDate}T${sessionTime}`).getTime() + qrValidDuration * 60000)
-                            .toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit', timeZone: 'America/La_Paz' })
-                        }` : '| Sin tolerancia (deadline: inicio de clase)'}
-                      </p>
-                    )}
-                    <p className="text-xs text-gray-500 mt-1">
-                      {qrValidDuration > 0 
-                        ? `Los estudiantes tienen ${qrValidDuration} minutos adicionales después del inicio para obtener XP de puntualidad`
-                        : 'Los estudiantes deben escanear exactamente antes o al inicio de la clase para obtener XP'}
-                    </p>
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium mb-1">
-                      ⏳ Duración de la Sesión (minutos)
-                    </label>
-                    <select
-                      value={sessionDuration}
-                      onChange={(e) => setSessionDuration(Number(e.target.value))}
-                      className="w-full border rounded-lg px-3 py-2"
-                      required
-                    >
-                      <option value={30}>30 minutos</option>
-                      <option value={45}>45 minutos</option>
-                      <option value={60}>60 minutos (1 hora)</option>
-                      <option value={90}>90 minutos (1.5 horas)</option>
-                      <option value={120}>120 minutos (2 horas)</option>
-                      <option value={180}>180 minutos (3 horas)</option>
-                    </select>
-                    <p className="text-xs text-blue-600 mt-1">
-                      ⏱️ La sesión se finalizará automáticamente pasados estos minutos.
-                    </p>
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium mb-1">
-                      Total de Estudiantes Inscritos
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        value={totalStudents}
-                        onChange={(e) => setTotalStudents(Number(e.target.value))}
-                        className="w-full border rounded-lg px-3 py-2 bg-gray-50"
-                        required
-                        disabled={loadingStudentCount}
-                      />
-                      {loadingStudentCount && (
-                        <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
-                          <div className="animate-spin rounded-full h-4 w-4 border-2 border-blue-500 border-t-transparent"></div>
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-xs text-gray-500 mt-1">
-                      Cantidad cargada automáticamente desde las inscripciones del curso
-                    </p>
-                  </div>
-                </div>
-                </div>{/* end scrollable */}
-
-                <div className="flex gap-2 px-6 py-4 border-t border-gray-200 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateModal(false)}
-                    className="flex-1 px-4 py-2 border rounded-lg hover:bg-gray-50"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600"
-                  >
-                    Crear Sesión
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="text-center p-6 overflow-y-auto">
-                <p className="text-green-600 font-semibold mb-1">¡Sesión activa! Los estudiantes ya pueden escanear.</p>
-                <p className="text-sm text-gray-500 mb-4">Se finalizará automáticamente en {sessionDuration} minutos.</p>
-
-                {/* Código corto destacado */}
-                {createdSession?.session_code && (
-                  <div className="mb-4 bg-yellow-50 border-2 border-yellow-400 rounded-xl p-4">
-                    <p className="text-xs text-yellow-700 font-medium mb-1">📲 Código para ingreso manual</p>
-                    <p className="text-5xl font-extrabold tracking-[0.3em] text-yellow-700">
-                      {createdSession.session_code}
-                    </p>
-                    <p className="text-xs text-yellow-600 mt-2">
-                      Dictá este código a estudiantes que no puedan escanear el QR
-                    </p>
-                  </div>
-                )}
-
-                <div className="bg-white p-4 rounded-lg border-2 border-gray-200 mb-4">
-                  <img src={qrCodeImage} alt="QR Code" className="mx-auto w-full max-w-sm" />
-                </div>
-                
-            
-                
-                <p className="text-sm text-gray-600 mb-4">
-                  Guarda este código QR. Los estudiantes lo escanearán cuando inicies la sesión.
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => {
-                      // Descargar QR
-                      const link = document.createElement('a');
-                      link.href = qrCodeImage;
-                      link.download = `qr-session-${Date.now()}.png`;
-                      link.click();
-                    }}
-                    className="flex-1 px-4 py-2 border border-blue-500 text-blue-500 rounded-lg hover:bg-blue-50"
-                  >
-                    Descargar QR
-                  </button>
-                  <button
-                    onClick={() => {
-                      setShowCreateModal(false);
-                      setQrCodeImage('');
-                      setCreatedSession(null);
-                      setSelectedStageId('');
-                    }}
-                    className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600"
-                  >
-                    Cerrar
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        <CreateSessionModal
+          stages={stages}
+          selectedStageId={selectedStageId}
+          setSelectedStageId={setSelectedStageId}
+          sessionNumber={sessionNumber}
+          setSessionNumber={setSessionNumber}
+          title={title}
+          setTitle={setTitle}
+          description={description}
+          setDescription={setDescription}
+          sessionDate={sessionDate}
+          setSessionDate={setSessionDate}
+          sessionTime={sessionTime}
+          setSessionTime={setSessionTime}
+          qrValidDuration={qrValidDuration}
+          setQrValidDuration={setQrValidDuration}
+          sessionDuration={sessionDuration}
+          setSessionDuration={setSessionDuration}
+          totalStudents={totalStudents}
+          setTotalStudents={setTotalStudents}
+          loadingStudentCount={loadingStudentCount}
+          qrCodeImage={qrCodeImage}
+          createdSession={createdSession}
+          onSubmit={handleCreateSession}
+          onCancel={() => setShowCreateModal(false)}
+          onCloseCreated={() => {
+            setShowCreateModal(false);
+            setQrCodeImage("");
+            setCreatedSession(null);
+            setSelectedStageId("");
+          }}
+        />
       )}
 
-      {/* Regenerated QR Modal */}
       {showQRModal && regeneratedQR && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 max-w-md w-full">
-            <h2 className="text-2xl font-bold mb-4 text-center">Código QR Regenerado</h2>
-            <div className="text-center">
-              <p className="text-green-600 font-semibold mb-4">¡QR regenerado exitosamente!</p>
-              <div className="bg-white p-4 rounded-lg border-2 border-gray-200 mb-4">
-                <img src={regeneratedQR} alt="QR Code Regenerado" className="mx-auto w-full max-w-sm" />
-              </div>
-              <p className="text-sm text-gray-600 mb-4">
-                Este es el nuevo código QR para la sesión. Los estudiantes deberán escanear este código actualizado.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => {
-                    // Descargar QR
-                    const link = document.createElement('a');
-                    link.href = regeneratedQR;
-                    link.download = `qr-session-${Date.now()}.png`;
-                    link.click();
-                  }}
-                  className="flex-1 px-4 py-2 border border-blue-500 text-blue-500 rounded-lg hover:bg-blue-50"
-                >
-                  Descargar QR
-                </button>
-                <button
-                  onClick={() => {
-                    setShowQRModal(false);
-                    setRegeneratedQR('');
-                  }}
-                  className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600"
-                >
-                  Cerrar
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <RegeneratedQrModal
+          regeneratedQR={regeneratedQR}
+          onClose={() => {
+            setShowQRModal(false);
+            setRegeneratedQR("");
+          }}
+        />
       )}
 
-      {/* Edit Session Modal */}
       {showEditModal && editingSession && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg max-w-md w-full max-h-[90vh] flex flex-col">
-            <div className="px-6 pt-6 pb-4 border-b border-gray-200 shrink-0">
-              <h2 className="text-xl font-bold">Editar Sesión</h2>
-              <p className="text-sm text-gray-500 mt-1">Modifica los campos que necesites</p>
-            </div>
-
-            <form onSubmit={handleSaveEdit} className="flex flex-col flex-1 min-h-0">
-              <div className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
-                {/* Etapa */}
-                {stages.length > 0 && (
-                  <div>
-                    <label className="block text-sm font-medium mb-1">
-                      <span className="flex items-center gap-1"><CalendarRange className="w-4 h-4" /> Etapa</span>
-                    </label>
-                    <select
-                      value={editStageId}
-                      onChange={(e) => setEditStageId(e.target.value)}
-                      className="w-full border rounded-lg px-3 py-2"
-                    >
-                      <option value="">Sin etapa</option>
-                      {stages.map(s => (
-                        <option key={s.id} value={s.id}>
-                          {s.status === 'active' ? '🟢' : s.status === 'upcoming' ? '🔵' : '📦'} {s.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {/* Número de sesión */}
-                <div>
-                  <label className="block text-sm font-medium mb-1">Número de Sesión</label>
-                  <input
-                    type="number"
-                    value={editSessionNumber}
-                    onChange={(e) => setEditSessionNumber(Number(e.target.value))}
-                    className="w-full border rounded-lg px-3 py-2"
-                    required
-                  />
-                </div>
-
-                {/* Título */}
-                <div>
-                  <label className="block text-sm font-medium mb-1">Título</label>
-                  <input
-                    type="text"
-                    value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                    className="w-full border rounded-lg px-3 py-2"
-                    required
-                  />
-                </div>
-
-                {/* Descripción */}
-                <div>
-                  <label className="block text-sm font-medium mb-1">Descripción (opcional)</label>
-                  <textarea
-                    value={editDescription}
-                    onChange={(e) => setEditDescription(e.target.value)}
-                    className="w-full border rounded-lg px-3 py-2"
-                    rows={3}
-                  />
-                </div>
-
-                {/* Tolerancia puntualidad */}
-                <div>
-                  <label className="block text-sm font-medium mb-1">⏱️ Tolerancia Adicional (minutos)</label>
-                  <select
-                    value={editQrValidDuration}
-                    onChange={(e) => setEditQrValidDuration(Number(e.target.value))}
-                    className="w-full border rounded-lg px-3 py-2"
-                  >
-                    <option value={0}>0 minutos (sin tolerancia)</option>
-                    <option value={5}>5 minutos</option>
-                    <option value={10}>10 minutos</option>
-                    <option value={15}>15 minutos</option>
-                    <option value={20}>20 minutos</option>
-                    <option value={30}>30 minutos</option>
-                  </select>
-                </div>
-
-                {/* Duración sesión */}
-                <div>
-                  <label className="block text-sm font-medium mb-1">⏳ Duración de la Sesión</label>
-                  <select
-                    value={editSessionDuration}
-                    onChange={(e) => setEditSessionDuration(Number(e.target.value))}
-                    className="w-full border rounded-lg px-3 py-2"
-                  >
-                    <option value={30}>30 minutos</option>
-                    <option value={45}>45 minutos</option>
-                    <option value={60}>60 minutos (1 hora)</option>
-                    <option value={90}>90 minutos (1.5 horas)</option>
-                    <option value={120}>120 minutos (2 horas)</option>
-                    <option value={180}>180 minutos (3 horas)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex gap-2 px-6 py-4 border-t border-gray-200 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => { setShowEditModal(false); setEditingSession(null); }}
-                  className="flex-1 px-4 py-2 border rounded-lg hover:bg-gray-50"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingEdit}
-                  className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-60 flex items-center justify-center gap-2"
-                >
-                  {savingEdit && <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />}
-                  Guardar Cambios
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <EditSessionModal
+          stages={stages}
+          editStageId={editStageId}
+          setEditStageId={setEditStageId}
+          editSessionNumber={editSessionNumber}
+          setEditSessionNumber={setEditSessionNumber}
+          editTitle={editTitle}
+          setEditTitle={setEditTitle}
+          editDescription={editDescription}
+          setEditDescription={setEditDescription}
+          editQrValidDuration={editQrValidDuration}
+          setEditQrValidDuration={setEditQrValidDuration}
+          editSessionDuration={editSessionDuration}
+          setEditSessionDuration={setEditSessionDuration}
+          savingEdit={savingEdit}
+          onSubmit={handleSaveEdit}
+          onClose={() => {
+            setShowEditModal(false);
+            setEditingSession(null);
+          }}
+        />
       )}
 
       {/* Stage filter */}
@@ -1140,127 +800,28 @@ export const SessionManagement: React.FC = () => {
         )}
       </div>
 
-      {/* Attendance Detail Modal */}
       {selectedSession && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 max-w-2xl w-full max-h-[80vh] overflow-y-auto">
-            <h2 className="text-2xl font-bold mb-4">
-              Asistencias: {selectedSession.session.title}
-            </h2>
-            {attendanceNotice && (
-              <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800" role="status">
-                {attendanceNotice}
-              </p>
-            )}
-            
-            <div className="space-y-2">
-              {selectedSession.attendances
-                .filter(attendance => attendance.status !== 'voided')
-                .map(attendance => renderAttendanceRow(attendance))}
-
-              {selectedSession.attendances.filter(
-                attendance => attendance.status !== 'voided'
-              ).length === 0 && (
-                <p className="text-center text-gray-500 py-8">
-                  No hay asistencias activas registradas
-                </p>
-              )}
-
-              {selectedSession.attendances.some(
-                attendance => attendance.status === 'voided'
-              ) && (
-                <details className="mt-4 rounded-lg border border-gray-200 bg-white p-3">
-                  <summary className="cursor-pointer font-semibold text-gray-700">
-                    Registros anulados ({selectedSession.attendances.filter(
-                      attendance => attendance.status === 'voided'
-                    ).length})
-                  </summary>
-                  <div className="mt-3 space-y-2">
-                    {selectedSession.attendances
-                      .filter(attendance => attendance.status === 'voided')
-                      .map(attendance => renderAttendanceRow(attendance, true))}
-                  </div>
-                </details>
-              )}
-            </div>
-
-            <button
-              onClick={() => setSelectedSession(null)}
-              className="w-full mt-6 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600"
-            >
-              Cerrar
-            </button>
-          </div>
-        </div>
+        <AttendanceDetailModal
+          session={selectedSession.session}
+          attendances={selectedSession.attendances}
+          attendanceNotice={attendanceNotice}
+          renderAttendanceRow={renderAttendanceRow}
+          onClose={() => setSelectedSession(null)}
+        />
       )}
 
       {attendanceAdjustment && selectedSession && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
-          <form
-            onSubmit={handleAttendanceAdjustment}
-            className="w-full max-w-lg rounded-xl bg-white p-6 shadow-2xl"
-          >
-            <h2 className="text-xl font-bold text-gray-900">
-              {attendanceAdjustment.action === 'void'
-                ? 'Anular registro de asistencia'
-                : 'Corregir puntualidad'}
-            </h2>
-            <p className="mt-2 text-sm text-gray-600">
-              {attendanceAdjustment.action === 'void'
-                ? selectedSessionStatus === 'active'
-                  ? `Se retirará a ${attendanceAdjustment.attendance.student_name} de la asistencia y los contadores. Podrá volver a escanear mientras esta sesión siga activa.`
-                  : `Se retirará a ${attendanceAdjustment.attendance.student_name} de la asistencia y los contadores. La sesión ya no admite nuevos escaneos.`
-                : `Se conservará la hora del registro y se acreditarán los 5 XP de puntualidad a ${attendanceAdjustment.attendance.student_name}.`}
-            </p>
-            <label className="mt-5 block text-sm font-medium text-gray-700" htmlFor="attendance-adjustment-reason">
-              Motivo (obligatorio)
-            </label>
-            <textarea
-              id="attendance-adjustment-reason"
-              value={attendanceAdjustmentReason}
-              onChange={event => setAttendanceAdjustmentReason(event.target.value)}
-              minLength={3}
-              maxLength={500}
-              required
-              rows={3}
-              className="mt-1 w-full rounded-lg border border-gray-300 p-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
-              placeholder="Ej.: El estudiante no estaba en clase / no se acreditó la puntualidad"
-            />
-            <p className="mt-1 text-right text-xs text-gray-400">
-              {attendanceAdjustmentReason.length}/500
-            </p>
-            {attendanceAdjustmentError && (
-              <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">
-                {attendanceAdjustmentError}
-              </p>
-            )}
-            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={() => setAttendanceAdjustment(null)}
-                disabled={savingAttendanceAdjustment}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={savingAttendanceAdjustment || attendanceAdjustmentReason.trim().length < 3}
-                className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 ${
-                  attendanceAdjustment.action === 'void'
-                    ? 'bg-red-600 hover:bg-red-700'
-                    : 'bg-emerald-600 hover:bg-emerald-700'
-                }`}
-              >
-                {savingAttendanceAdjustment
-                  ? 'Guardando…'
-                  : attendanceAdjustment.action === 'void'
-                    ? 'Confirmar anulación'
-                    : 'Confirmar corrección'}
-              </button>
-            </div>
-          </form>
-        </div>
+        <AttendanceAdjustmentModal
+          action={attendanceAdjustment.action}
+          studentName={attendanceAdjustment.attendance.student_name}
+          selectedSessionStatus={selectedSessionStatus}
+          reason={attendanceAdjustmentReason}
+          setReason={setAttendanceAdjustmentReason}
+          error={attendanceAdjustmentError}
+          saving={savingAttendanceAdjustment}
+          onSubmit={handleAttendanceAdjustment}
+          onCancel={() => setAttendanceAdjustment(null)}
+        />
       )}
     </div>
   );

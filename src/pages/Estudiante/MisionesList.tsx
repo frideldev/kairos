@@ -7,11 +7,8 @@ import {
   Filter, 
   Clock,
   CheckCircle,
-  Star,
-  Users,
   Lock,
   AlertCircle,
-  TrendingUp,
   CalendarRange,
   ChevronDown,
   ChevronUp,
@@ -27,19 +24,11 @@ import { stageService } from '../../services/stage.service';
 import type { Mission } from '../../types/mission.types';
 import type { Course } from '../../types/course.types';
 import type { Stage, StageWithMissions } from '../../types/stage.types';
-
-interface MissionWithProgress extends Mission {
-  course?: Course;
-  totalTasks: number;
-  completedTasks: number;
-  progress: number;
-  timeStatus: {
-    status: 'upcoming' | 'active' | 'urgent' | 'finished';
-    color: string;
-    text: string;
-    timeLeft?: number;
-  };
-}
+import {
+  StudentMissionCard as MissionCard,
+  type StudentMissionWithProgress as MissionWithProgress,
+} from '../../components/Estudiante/Missions/StudentMissionCard';
+import { PastStagesHistoryList } from '../../components/Estudiante/Missions/PastStagesHistoryList';
 
 type FilterStatus = 'all' | 'active' | 'completed' | 'upcoming' | 'secret';
 
@@ -638,104 +627,14 @@ export default function EstudianteMisionesList() {
               </div>
             </button>
 
-            {/* History content */}
             {showHistory && (
-              <div className="mt-3 space-y-3">
-                {sortedGroups.map(([stageId, stMissions]) => {
-                  const meta = stageMetaMap.get(stageId);
-                  const isExpanded = expandedPastStage === stageId;
-                  const completedCount = stMissions.filter(m => m.progress === 100).length;
-                  const startDate = meta?.start_date ? new Date(meta.start_date.seconds * 1000) : null;
-                  const endDate = meta?.end_date ? new Date(meta.end_date.seconds * 1000) : null;
-                  const formatD = (d: Date) => d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
-
-                  return (
-                    <div key={stageId} className="bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl overflow-hidden shadow-sm">
-                      {/* Stage row header */}
-                      <button
-                        onClick={() => setExpandedPastStage(isExpanded ? null : stageId)}
-                        className="w-full flex items-center gap-4 px-5 py-4 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
-                      >
-                        <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center shrink-0">
-                          <span className="text-sm font-bold text-gray-500">{meta?.order ?? '?'}</span>
-                        </div>
-                        <div className="flex-1 text-left">
-                          <p className="font-semibold text-gray-800 dark:text-white">{meta?.name ?? 'Etapa'}</p>
-                          {startDate && endDate && (
-                            <p className="text-xs text-gray-400 dark:text-gray-500">{formatD(startDate)} → {formatD(endDate)}</p>
-                          )}
-                        </div>
-                        {/* Completion pill */}
-                        <span className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${
-                          completedCount === stMissions.length
-                            ? 'bg-green-100 text-green-700'
-                            : 'bg-gray-100 text-gray-600'
-                        }`}>
-                          {completedCount}/{stMissions.length} completadas
-                        </span>
-                        {/* Mini progress bar */}
-                        <div className="hidden sm:block w-24 bg-gray-200 rounded-full h-1.5 shrink-0">
-                          <div
-                            className={`h-1.5 rounded-full ${
-                              completedCount === stMissions.length ? 'bg-green-500' : 'bg-primary-400'
-                            }`}
-                            style={{ width: `${stMissions.length > 0 ? (completedCount / stMissions.length) * 100 : 0}%` }}
-                          />
-                        </div>
-                        {isExpanded
-                          ? <ChevronUp className="w-4 h-4 text-gray-400 shrink-0" />
-                          : <ChevronDown className="w-4 h-4 text-gray-400 shrink-0" />}
-                      </button>
-
-                      {/* Missions inside this past stage */}
-                      {isExpanded && (
-                        <div className="border-t border-gray-100 dark:border-white/10 divide-y divide-gray-100 dark:divide-white/10">
-                          {stMissions.map(mission => (
-                            <div
-                              key={mission.id}
-                              onClick={() => navigate(`/estudiante/misiones/${mission.id}`)}
-                              className="flex items-center gap-4 px-5 py-3 hover:bg-gray-50 dark:hover:bg-white/5 cursor-pointer transition-colors"
-                            >
-                              {/* Completion icon */}
-                              <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                                mission.progress === 100 ? 'bg-green-100' : 'bg-gray-100'
-                              }`}>
-                                {mission.progress === 100
-                                  ? <CheckCircle className="w-4 h-4 text-green-600" />
-                                  : <Target className="w-4 h-4 text-gray-400" />}
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <p className={`font-medium text-sm truncate ${
-                                  mission.progress === 100 ? 'text-gray-500 dark:text-gray-500 line-through' : 'text-gray-800 dark:text-white'
-                                }`}>{mission.title}</p>
-                                {mission.course && (
-                                  <p className="text-xs text-gray-400 truncate">{mission.course.name}</p>
-                                )}
-                              </div>
-                              {/* Progress pill */}
-                              <div className="text-right shrink-0">
-                                <span className="text-xs text-gray-500">
-                                  {mission.completedTasks}/{mission.totalTasks} tareas
-                                </span>
-                                <div className="w-16 bg-gray-200 rounded-full h-1.5 mt-1">
-                                  <div
-                                    className={`h-1.5 rounded-full ${
-                                      mission.progress === 100 ? 'bg-green-500' : 'bg-primary-400'
-                                    }`}
-                                    style={{ width: `${mission.progress}%` }}
-                                  />
-                                </div>
-                              </div>
-                              <Star className="w-4 h-4 text-yellow-500 shrink-0" />
-                              <span className="text-sm font-bold text-gray-700 shrink-0">{mission.xp_reward}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              <PastStagesHistoryList
+                sortedGroups={sortedGroups}
+                stageMetaMap={stageMetaMap}
+                expandedPastStage={expandedPastStage}
+                onToggleStage={(stageId) => setExpandedPastStage(expandedPastStage === stageId ? null : stageId)}
+                onSelectMission={(missionId) => navigate(`/estudiante/misiones/${missionId}`)}
+              />
             )}
           </div>
         );
@@ -744,102 +643,3 @@ export default function EstudianteMisionesList() {
   );
 }
 
-// ── MissionCard sub-component ──────────────────────────────────────────────
-interface MissionCardProps {
-  mission: MissionWithProgress;
-  activeStage?: Stage;
-  onClick: () => void;
-}
-function MissionCard({ mission, activeStage, onClick }: MissionCardProps) {
-  return (
-    <div
-      onClick={onClick}
-      className={`bg-white dark:bg-white/5 border rounded-xl overflow-hidden hover:border-primary-300 dark:hover:border-primary-700 hover:shadow-lg transition-all cursor-pointer group shadow-sm ${
-        mission.timeStatus.status === 'urgent' ? 'border-red-300 dark:border-red-700' : 'border-gray-200 dark:border-white/10'
-      }`}
-    >
-      {/* Header */}
-      <div className="bg-linear-to-br from-primary-50 to-secondary-50 dark:from-primary-900/20 dark:to-secondary-900/20 p-6">
-        <div className="flex items-start justify-between mb-3">
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-2">
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white group-hover:text-primary-700 dark:group-hover:text-primary-400 transition-colors">
-                {mission.title}
-              </h3>
-              {mission.is_secret && <Lock className="w-5 h-5 text-purple-600" />}
-            </div>
-            {mission.course && (
-              <p className="text-primary-600 text-sm font-medium">{mission.course.name}</p>
-            )}
-            {mission.stage_id && activeStage?.id === mission.stage_id && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 text-xs rounded-full border border-green-200">
-                <CalendarRange className="w-3 h-3" />
-                {activeStage.name}
-              </span>
-            )}
-          </div>
-          <span className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 ml-2 ${
-            mission.timeStatus.status === 'urgent' ? 'bg-red-100 text-red-700' :
-            mission.timeStatus.status === 'upcoming' ? 'bg-blue-100 text-blue-700' :
-            mission.timeStatus.status === 'finished' ? 'bg-gray-100 text-gray-700' :
-            'bg-green-100 text-green-700'
-          }`}>
-            {mission.timeStatus.text}
-          </span>
-        </div>
-        <p className="text-gray-600 dark:text-gray-400 text-sm line-clamp-2">{mission.description || 'Sin descripción'}</p>
-      </div>
-
-      {/* Body */}
-      <div className="p-6">
-        <div className="mb-4">
-          <div className="flex items-center justify-between text-sm mb-2">
-            <span className="text-gray-600 dark:text-gray-400 font-medium">Progreso</span>
-            <span className="text-gray-900 dark:text-white font-semibold">{mission.completedTasks}/{mission.totalTasks} tareas</span>
-          </div>
-          <div className="w-full bg-gray-200 dark:bg-white/10 rounded-full h-2">
-            <div
-              className={`h-2 rounded-full transition-all ${
-                mission.progress === 100 ? 'bg-green-500' :
-                mission.progress >= 50 ? 'bg-primary-500' :
-                mission.progress > 0 ? 'bg-yellow-500' : 'bg-gray-300'
-              }`}
-              style={{ width: `${mission.progress}%` }}
-            />
-          </div>
-        </div>
-        <div className="space-y-2 mb-4">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-gray-600 dark:text-gray-400 flex items-center gap-2">
-              <Star className="w-4 h-4 text-yellow-600" />
-              XP Recompensa
-            </span>
-            <span className="text-gray-900 dark:text-white font-bold">{mission.xp_reward}</span>
-          </div>
-          {mission.syndicate_xp && (
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-gray-600 flex items-center gap-2">
-                <Users className="w-4 h-4 text-purple-600" />
-                Team XP
-              </span>
-              <span className="text-purple-700 font-bold">+{mission.syndicate_xp}</span>
-            </div>
-          )}
-        </div>
-        <button
-          className={`w-full py-2.5 rounded-lg font-semibold transition-colors flex items-center justify-center gap-2 ${
-            mission.progress === 100
-              ? 'bg-green-100 text-green-700 border border-green-300'
-              : 'bg-primary-600 hover:bg-primary-700 text-white'
-          }`}
-        >
-          {mission.progress === 100 ? (
-            <><CheckCircle className="w-5 h-5" />Completada</>
-          ) : (
-            <><TrendingUp className="w-5 h-5" />Continuar misión</>
-          )}
-        </button>
-      </div>
-    </div>
-  );
-}

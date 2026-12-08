@@ -15,7 +15,9 @@ import {
   signInWithEmailAndPassword,
   type UserCredential
 } from 'firebase/auth';
+import { FEATURE_FLAGS } from '../config/features';
 import { auth, db, usersCollection } from '../config/firebase';
+import { accessCfService } from './access-cf.service';
 import type { Invitation, CreateInvitationData } from '../types/invitation.types';
 import type { UserRole } from '../types/user.types';
 import { worldService } from './world.service';
@@ -84,6 +86,29 @@ export const invitationService = {
       expiresInDays > MAX_INVITATION_LIFETIME_DAYS
     ) {
       throw new Error(`La invitación debe vencer entre 1 y ${MAX_INVITATION_LIFETIME_DAYS} días.`);
+    }
+
+    if (FEATURE_FLAGS.USE_CF_INVITATIONS) {
+      const created = await accessCfService.createInvitation({
+        email,
+        role: data.role,
+        ...(data.role === 'docente' ? { worldId: data.world_id } : { courseId: data.course_id }),
+        expiresInDays
+      });
+      return {
+        invitation: {
+          id: created.invitationId,
+          email,
+          role: data.role,
+          world_id: created.worldId,
+          ...(created.courseId ? { course_id: created.courseId } : {}),
+          created_by: actor.uid,
+          created_at: Timestamp.now(),
+          expires_at: Timestamp.fromMillis(created.expiresAtMs),
+          status: 'pending'
+        } as Invitation,
+        url: invitationUrl(created.token)
+      };
     }
 
     const isAdmin = await this.isAdmin(actor.uid);
@@ -190,6 +215,11 @@ export const invitationService = {
   },
 
   async revoke(invitationId: string): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_INVITATIONS) {
+      await accessCfService.revokeInvitation(invitationId);
+      return;
+    }
+
     const actor = currentActor();
     const invitationRef = doc(invitationsCollection, invitationId);
     await runTransaction(db, async transaction => {
@@ -258,6 +288,11 @@ export const invitationService = {
   },
 
   async accept(token: string, name: string): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_INVITATIONS) {
+      await accessCfService.acceptInvitation(token, name);
+      return;
+    }
+
     const actor = currentActor();
     const tokenHash = await hashToken(token);
     const invitationRef = doc(invitationsCollection, tokenHash);

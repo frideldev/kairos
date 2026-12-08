@@ -4,7 +4,7 @@ import test from 'node:test';
 import * as ts from 'typescript';
 
 const source = await readFile(
-  new URL('../src/utils/course-streak.ts', import.meta.url),
+  new URL('../shared/domain/course-streak.ts', import.meta.url),
   'utf8'
 );
 const javascript = ts.transpileModule(source, {
@@ -130,4 +130,20 @@ test('resets after a missed day unless a shield protects the course streak', () 
   assert.equal(unprotected.data.longest_streak, 5);
   assert.equal(protectedStreak.data.current_streak, 6);
   assert.equal(protectedStreak.data.activity_log[0].shield_used, true);
+});
+
+test('addDaysToDateStr and isShieldActiveOnDate handle UTC date math accurately', () => {
+  assert.equal(courseStreak.addDaysToDateStr('2026-02-28', 2), '2026-03-02');
+  assert.equal(courseStreak.isShieldActiveOnDate('2026-03-02', '2026-03-01'), true);
+  assert.equal(courseStreak.isShieldActiveOnDate('2026-03-02', '2026-03-02'), true);
+  assert.equal(courseStreak.isShieldActiveOnDate('2026-03-01', '2026-03-02'), false);
+});
+
+test('applyJustifiedDayToStreak marks and clears justified flag on course activity log', () => {
+  const marked = courseStreak.applyJustifiedDayToStreak(emptyStreak, '2026-10-29', true);
+  assert.equal(marked.activity_log.length, 1);
+  assert.equal(marked.activity_log[0].justified, true);
+
+  const cleared = courseStreak.applyJustifiedDayToStreak(marked, '2026-10-29', false);
+  assert.equal(cleared.activity_log[0].justified, false);
 });

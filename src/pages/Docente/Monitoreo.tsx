@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { localDateStr } from '../../utils/dateLocal';
 import { 
   ArrowLeft, 
   Users, 
@@ -11,17 +9,12 @@ import {
   Filter,
   Download,
   CheckCircle,
-  XCircle,
   Clock,
-  Gift,
-  Medal,
-  Zap,
   Trophy,
   BarChart3,
   CalendarRange,
   Info,
-  AlertTriangle,
-  Flame
+  AlertTriangle
 } from 'lucide-react';
 import { courseService } from '../../services/course.service';
 import { missionService } from '../../services/mission.service';
@@ -38,68 +31,26 @@ import { courseValueService } from '../../services/course-value.service';
 import { entrepreneurshipThermometerService } from '../../services/entrepreneurship-thermometer.service';
 import { courseEvaluationService } from '../../services/course-evaluation.service';
 import { getCourseValueDisplaySettings } from '../../utils/course-value-display';
-import EntrepreneurshipThermometerCard from '../../components/Courses/EntrepreneurshipThermometerCard';
-import { cachedFetch, CACHE_TTL } from '../../utils/sessionCache';
+import { fetchWithQueryCache, QUERY_STALE_TIME } from '../../hooks/queries/useQueryData';
 import type { Course } from '../../types/course.types';
 import type { Mission } from '../../types/mission.types';
 import type { Task } from '../../types/task.types';
 import type { Progress } from '../../types/progress.types';
-import type { User } from '../../types/user.types';
-import type { SoftSkillSummary } from '../../types/soft-skill.types';
+import type { User, StreakData } from '../../types/user.types';
 import type { StageWithMissions } from '../../types/stage.types';
 import type { ClassSession } from '../../types/class-session.types';
-import type { StreakData } from '../../types/user.types';
 import type { WorldCategory } from '../../types/world.types';
+import type { CourseValueSetting } from '../../types/course-value.types';
 import type { ThermometerWindowSummary } from '../../utils/entrepreneurship-thermometer';
 import type { CourseEvaluationSnapshot } from '../../types/course-evaluation.types';
-import type { CourseValueSetting } from '../../types/course-value.types';
-
-interface StudentProgress {
-  student: User;
-  totalTasks: number;
-  completedTasks: number;
-  completionRate: number;
-  totalXP: number;
-  taskProgress: Map<string, Progress | null>;
-  softSkills?: SoftSkillSummary;
-  rank?: number;
-  attendanceByStage?: {
-    stageName: string;
-    attended: number;
-    total: number;
-    rate: number;
-  };
-  streakData?: StreakData;
-  thermometer?: ThermometerWindowSummary;
-  courseEvaluation?: CourseEvaluationSnapshot;
-  courseValueXP?: Map<string, number>;
-}
-
-type FilterType = 'all' | 'completed' | 'in-progress' | 'not-started';
-type ViewMode = 'ranking' | 'soft-skills' | 'progress';
-
-function HorizontalTableRegion({ label, minWidth, children }: {
-  label: string;
-  minWidth: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="min-w-0">
-      <p className="px-4 pb-2 text-xs text-gray-500 sm:hidden">
-        Desliza horizontalmente para ver todas las columnas.
-      </p>
-      <div
-        role="region"
-        aria-label={label}
-        tabIndex={0}
-        className="max-w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-        style={{ WebkitOverflowScrolling: 'touch' }}
-      >
-        <div style={{ minWidth }}>{children}</div>
-      </div>
-    </div>
-  );
-}
+import type {
+  FilterType,
+  StudentProgress,
+  ViewMode,
+} from '../../components/Docente/Monitoreo/types';
+import { MonitoreoRankingTab } from '../../components/Docente/Monitoreo/MonitoreoRankingTab';
+import { MonitoreoSoftSkillsTab } from '../../components/Docente/Monitoreo/MonitoreoSoftSkillsTab';
+import { MonitoreoProgressTab } from '../../components/Docente/Monitoreo/MonitoreoProgressTab';
 export default function Monitoreo() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -150,7 +101,7 @@ export default function Monitoreo() {
       console.log('🔍 Monitoreo: Iniciando carga de datos para curso:', courseId);
       
       // Load course — caché 5 min
-      const courseData = await cachedFetch(`course_${courseId}`, CACHE_TTL.CONTENT, () => courseService.getById(courseId));
+      const courseData = await fetchWithQueryCache(['courses', courseId], QUERY_STALE_TIME.CONTENT, () => courseService.getById(courseId));
       setCourse(courseData);
       console.log('📚 Monitoreo: Curso cargado:', courseData);
 
@@ -167,7 +118,7 @@ export default function Monitoreo() {
       console.log('🎯 Monitoreo: Misiones cargadas:', missionsData.length, missionsData);
 
       // Load stages for this course — caché 5 min
-      const stagesData = await cachedFetch(`stages_course_${courseId}`, CACHE_TTL.CONTENT, () => stageService.getByCourseIdWithStatus(courseId));
+      const stagesData = await fetchWithQueryCache(['courses', courseId, 'stages'], QUERY_STALE_TIME.CONTENT, () => stageService.getByCourseIdWithStatus(courseId));
       setStages(stagesData);
       console.log('🗂️ Monitoreo: Etapas cargadas:', stagesData.length);
 
@@ -176,7 +127,7 @@ export default function Monitoreo() {
       setAllCourseSessions(sessionsData);
 
       // Load all tasks — caché 5 min por misión
-      const tasksPromises = missionsData.map(m => cachedFetch(`tasks_mission_${m.id}`, CACHE_TTL.CONTENT, () => taskService.getByMissionId(m.id)));
+      const tasksPromises = missionsData.map(m => fetchWithQueryCache(['missions', m.id, 'tasks'], QUERY_STALE_TIME.CONTENT, () => taskService.getByMissionId(m.id)));
       const tasksArrays = await Promise.all(tasksPromises);
       const tasks = tasksArrays.flat();
       setAllTasks(tasks);
@@ -780,687 +731,46 @@ export default function Monitoreo() {
         </div>
       )}
 
-      {/* Ranking View - XP de Misiones y Tareas */}
       {viewMode === 'ranking' && (
-        <div className="space-y-4">
-          {studentProgress.length === 0 ? (
-            <div className="bg-white rounded-lg shadow p-12">
-              <div className="text-center">
-                <Users className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                  No hay estudiantes para mostrar
-                </h3>
-                <p className="text-gray-600">
-                  No hay estudiantes inscritos en este curso
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="bg-white rounded-lg shadow overflow-hidden">
-              {/* Table Header */}
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-200">
-                <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-                  <Trophy className="w-5 h-5 text-yellow-600" />
-                  Ranking de Estudiantes por XP
-                </h3>
-                <p className="text-sm text-gray-600 mt-1">
-                  Ordenados por XP total obtenido en misiones y tareas
-                </p>
-              </div>
-
-              {/* Table */}
-              <HorizontalTableRegion label="Ranking de estudiantes" minWidth="820px">
-                <table className="w-full">
-                  <thead className="bg-gray-50 border-b border-gray-200">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Posición
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Estudiante
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        <div className="flex items-center justify-center gap-1">
-                          <Zap className="w-4 h-4" />
-                          <span>XP Total</span>
-                        </div>
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Tareas Completadas
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        % Completitud
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-white divide-y divide-gray-200">
-                    {[...studentProgress]
-                      .sort((a, b) => (b.student.xp_total || 0) - (a.student.xp_total || 0))
-                      .map((progress, index) => {
-                        const position = index + 1;
-                        return (
-                          <tr key={progress.student.id} className="hover:bg-gray-50">
-                            {/* Rank */}
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <div className="flex items-center justify-center">
-                                {position <= 3 ? (
-                                  <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-white ${
-                                    position === 1 ? 'bg-yellow-500' :
-                                    position === 2 ? 'bg-gray-400' :
-                                    'bg-amber-600'
-                                  }`}>
-                                    {position}
-                                  </div>
-                                ) : (
-                                  <span className="text-lg font-semibold text-gray-700">
-                                    #{position}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-
-                            {/* Student */}
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <div className="flex items-center">
-                                <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-600 font-semibold mr-3">
-                                  {progress.student.name.charAt(0).toUpperCase()}
-                                </div>
-                                <div>
-                                  <p className="text-sm font-medium text-gray-900">
-                                    {progress.student.name}
-                                  </p>
-                                  <p className="text-xs text-gray-500">
-                                    {progress.student.email}
-                                  </p>
-                                </div>
-                              </div>
-                            </td>
-
-                            {/* Total XP */}
-                            <td className="px-6 py-4 whitespace-nowrap text-center">
-                              <div className="flex items-center justify-center gap-1 text-primary-600 font-bold text-xl">
-                                <Zap className="w-5 h-5" />
-                                <span>{progress.student.xp_total || 0}</span>
-                              </div>
-                            </td>
-
-                            {/* Completed Tasks */}
-                            <td className="px-6 py-4 whitespace-nowrap text-center">
-                              <span className="text-sm font-semibold text-gray-700">
-                                {progress.completedTasks} / {progress.totalTasks}
-                              </span>
-                            </td>
-
-                            {/* Completion Rate */}
-                            <td className="px-6 py-4 whitespace-nowrap text-center">
-                              <div className="flex flex-col items-center">
-                                <div className="w-32 bg-gray-200 rounded-full h-2 mb-1">
-                                  <div
-                                    className={`h-2 rounded-full ${
-                                      progress.completionRate === 100
-                                        ? 'bg-green-500'
-                                        : progress.completionRate > 0
-                                        ? 'bg-yellow-500'
-                                        : 'bg-gray-300'
-                                    }`}
-                                    style={{ width: `${progress.completionRate}%` }}
-                                  />
-                                </div>
-                                <span className={`text-sm font-semibold ${
-                                  progress.completionRate === 100 ? 'text-green-600' :
-                                  progress.completionRate >= 50 ? 'text-yellow-600' :
-                                  'text-red-600'
-                                }`}>
-                                  {progress.completionRate}%
-                                </span>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    }
-                  </tbody>
-                </table>
-              </HorizontalTableRegion>
-            </div>
-          )}
-        </div>
+        <MonitoreoRankingTab studentProgress={studentProgress} />
       )}
 
-      {/* Soft Skills View */}
       {viewMode === 'soft-skills' && (
-        <div className="space-y-4">
-          {softSkillsError && (
-            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-              {softSkillsError}
-            </p>
-          )}
-          {thermometerError && (
-            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-              {thermometerError}
-            </p>
-          )}
-          {loadingSoftSkills ? (
-            <div className="bg-white rounded-lg shadow p-12">
-              <div className="flex flex-col items-center justify-center">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-500 mb-4"></div>
-                <p className="text-gray-600">Cargando soft skills...</p>
-              </div>
-            </div>
-          ) : studentProgress.length === 0 ? (
-            <div className="bg-white rounded-lg shadow p-12">
-              <div className="text-center">
-                <Users className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                  No hay estudiantes para mostrar
-                </h3>
-                <p className="text-gray-600">
-                  No hay estudiantes inscritos en este curso
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="bg-white rounded-lg shadow overflow-hidden">
-              {/* Table Header */}
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-200">
-                <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-                  <Award className="w-5 h-5 text-primary-600" />
-                  {worldCategory === 'emprendimiento'
-                    ? 'Termómetro emprendedor por estudiante'
-                    : 'Soft Skills - Niveles de Maestría'}
-                </h3>
-                <p className="text-sm text-gray-600 mt-1">
-                  {worldCategory === 'emprendimiento'
-                    ? 'XP ponderado de los últimos 7 días; calibración con al menos 3 días registrados.'
-                    : 'XP de los valores activos configurados para este curso.'}
-                </p>
-              </div>
-
-              {/* Table */}
-              <HorizontalTableRegion
-                label={worldCategory === 'emprendimiento'
-                  ? 'Termómetro emprendedor por estudiante'
-                  : 'Matriz de soft skills por estudiante'}
-                minWidth="1480px"
-              >
-                <table className="w-full">
-                  <thead className="bg-gray-50 border-b border-gray-200">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Posición / XP Soft Skills
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Estudiante
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        {worldCategory === 'emprendimiento'
-                          ? 'Termómetro emprendedor'
-                          : 'Nivel de Maestría'}
-                      </th>
-                      {courseValueColumns.map(value => (
-                        <th
-                          key={value.value_id}
-                          className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider"
-                        >
-                          {value.name_snapshot}
-                        </th>
-                      ))}
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        <div className="flex items-center justify-center gap-1">
-                          <Zap className="w-4 h-4" />
-                          <span>Pro-actividad</span>
-                        </div>
-                        <span className="normal-case font-normal text-green-600 text-xs">→ Ranking</span>
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        <div className="flex items-center justify-center gap-1">
-                          <Flame className="w-4 h-4 text-orange-500" />
-                          <span>Racha</span>
-                        </div>
-                        <span className="normal-case font-normal text-gray-400 text-xs">días consecutivos</span>
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Nota Calculada
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        <div className="flex flex-col items-center gap-0.5">
-                          <div className="flex items-center gap-1">
-                            <CalendarRange className="w-4 h-4" />
-                            <span>% Asistencia</span>
-                          </div>
-                          {stages.find(s => s.status === 'active') && (
-                            <span className="normal-case font-normal text-blue-600">
-                              {stages.find(s => s.status === 'active')!.name}
-                            </span>
-                          )}
-                          {!stages.find(s => s.status === 'active') && (
-                            <span className="normal-case font-normal text-gray-400">sin etapa activa</span>
-                          )}
-                        </div>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-white divide-y divide-gray-200">
-                    {studentProgress.map((progress) => {
-                      const softSkills = progress.softSkills;
-                      const grade = progress.courseEvaluation?.total_score ??
-                        softSkills?.calculated_grade ?? 0;
-                      return (
-                        <tr key={progress.student.id} className="hover:bg-gray-50">
-                          {/* Rank & XP Soft Skills */}
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="flex items-center gap-3">
-                              {progress.rank && progress.rank <= 3 ? (
-                                <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-white shrink-0 ${
-                                  progress.rank === 1 ? 'bg-yellow-500' :
-                                  progress.rank === 2 ? 'bg-gray-400' :
-                                  'bg-amber-600'
-                                }`}>
-                                  {progress.rank}
-                                </div>
-                              ) : (
-                                <span className="text-sm font-semibold text-gray-700 shrink-0">
-                                  #{progress.rank}
-                                </span>
-                              )}
-                              <div className="flex items-center gap-1 text-primary-600 font-semibold">
-                                <Zap className="w-4 h-4" />
-                                <span>{softSkills?.total_xp || 0} XP</span>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* Student */}
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="flex items-center">
-                              <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-600 font-semibold mr-3">
-                                {progress.student.name.charAt(0).toUpperCase()}
-                              </div>
-                              <div>
-                                <p className="text-sm font-medium text-gray-900">
-                                  {progress.student.name}
-                                </p>
-                                <p className="text-xs text-gray-500">
-                                  {progress.student.email}
-                                </p>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* Mastery Level */}
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            {worldCategory === 'emprendimiento' && progress.thermometer ? (
-                              <EntrepreneurshipThermometerCard
-                                summary={progress.thermometer}
-                                compact
-                              />
-                            ) : worldCategory === 'emprendimiento' ? (
-                              <span className="text-sm text-gray-500">Sin datos</span>
-                            ) : (
-                              <div className="flex flex-col items-center">
-                                {progress.courseEvaluation?.mastery_snapshot ? (
-                                  <>
-                                    <div className="px-3 py-1 rounded-full border text-xs font-medium text-primary-800">
-                                      <span className="mr-1">
-                                        {progress.courseEvaluation.mastery_snapshot.icon}
-                                      </span>
-                                      {progress.courseEvaluation.mastery_snapshot.name}
-                                    </div>
-                                    <span className="mt-1 text-xs text-gray-500">
-                                      {'xp_total' in progress.courseEvaluation.mastery_snapshot
-                                        ? `${progress.courseEvaluation.mastery_snapshot.xp_total} XP`
-                                        : `Evaluación histórica: ${progress.courseEvaluation.mastery_snapshot.score} / 100`}
-                                    </span>
-                                  </>
-                                ) : (
-                                  <span className="text-sm text-gray-500">Sin evaluación</span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-
-                          {courseValueColumns.map(value => {
-                            let xp = progress.courseValueXP?.get(value.value_id) ?? 0;
-                            if (courseValueSettings.length === 0) {
-                              switch (value.value_id) {
-                                case 'puntualidad': xp = softSkills?.puntualidad_xp ?? 0; break;
-                                case 'innovacion': xp = softSkills?.innovacion_xp ?? 0; break;
-                                case 'resiliencia': xp = softSkills?.resiliencia_xp ?? 0; break;
-                                case 'responsabilidad': xp = softSkills?.responsabilidad_xp ?? 0; break;
-                              }
-                            }
-                            return (
-                              <td
-                                key={value.value_id}
-                                className="px-6 py-4 whitespace-nowrap text-center"
-                              >
-                                <span className="text-sm font-semibold text-primary-700">
-                                  {xp} XP
-                                </span>
-                              </td>
-                            );
-                          })}
-
-                          {/* Pro-actividad (nueva columna) */}
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <div className="flex flex-col items-center">
-                              <span className="text-sm font-bold text-green-700 flex items-center gap-1">
-                                <Zap className="w-3 h-3" />
-                                {softSkills?.proactividad_xp || 0} XP
-                              </span>
-                              <span className="text-xs text-green-600">→ Ranking</span>
-                            </div>
-                          </td>
-
-                          {/* Racha diaria */}
-                          {(() => {
-                            const streakData = progress.streakData;
-                            const current = streakData?.current_streak ?? 0;
-                            const lastDate = streakData?.last_streak_date ?? '';
-                            const today = localDateStr();
-                            const yesterday = localDateStr(new Date(Date.now() - 86_400_000));
-                            const shieldUntil = streakData?.shield_active_until ?? '';
-                            const shieldActive = shieldUntil >= today;
-                            const isActive = lastDate === today || lastDate === yesterday || shieldActive;
-                            return (
-                              <td className="px-6 py-4 whitespace-nowrap text-center">
-                                <div className="flex flex-col items-center gap-0.5">
-                                  <span className={`text-lg font-bold flex items-center gap-1 ${
-                                    current === 0 ? 'text-gray-400' :
-                                    isActive ? 'text-orange-500' : 'text-gray-400'
-                                  }`}>
-                                    <Flame className="w-4 h-4" />
-                                    {current}
-                                  </span>
-                                  {shieldActive ? (
-                                    <span className="text-xs text-blue-500 font-medium">🛡️ Protegida</span>
-                                  ) : isActive && current > 0 ? (
-                                    <span className="text-xs text-orange-500 font-medium">Activa</span>
-                                  ) : current === 0 ? (
-                                    <span className="text-xs text-gray-400">Sin racha</span>
-                                  ) : (
-                                    <span className="text-xs text-red-400">Rota</span>
-                                  )}
-                                </div>
-                              </td>
-                            );
-                          })()}
-
-                          {/* Calculated Grade */}
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <div className="flex flex-col items-center">
-                              <span className={`text-sm font-bold ${
-                                grade >= 85 ? 'text-green-600' :
-                                grade >= 70 ? 'text-blue-600' :
-                                grade >= 51 ? 'text-yellow-600' :
-                                'text-red-600'
-                              }`}>
-                                {grade.toFixed(2)} / 100
-                              </span>
-                            </div>
-                          </td>
-
-                          {/* % Asistencia por Etapa Activa */}
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            {progress.attendanceByStage ? (
-                              <div className="flex flex-col items-center gap-1">
-                                <span className={`text-lg font-bold ${
-                                  progress.attendanceByStage.rate >= 90 ? 'text-green-600' :
-                                  progress.attendanceByStage.rate >= 80 ? 'text-yellow-500' :
-                                  'text-red-500'
-                                }`}>
-                                  {progress.attendanceByStage.rate}%
-                                </span>
-                                <span className="text-xs text-gray-400">
-                                  {progress.attendanceByStage.attended}/{progress.attendanceByStage.total}
-                                </span>
-                                {/* Mini barra */}
-                                <div className="w-16 bg-gray-100 rounded-full h-1.5">
-                                  <div
-                                    className={`h-1.5 rounded-full ${
-                                      progress.attendanceByStage.rate >= 90 ? 'bg-green-500' :
-                                      progress.attendanceByStage.rate >= 80 ? 'bg-yellow-400' :
-                                      'bg-red-500'
-                                    }`}
-                                    style={{ width: `${progress.attendanceByStage.rate}%` }}
-                                  />
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-xs text-gray-400">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </HorizontalTableRegion>
-            </div>
-          )}
-        </div>
+        <MonitoreoSoftSkillsTab
+          studentProgress={studentProgress}
+          loadingSoftSkills={loadingSoftSkills}
+          softSkillsError={softSkillsError}
+          thermometerError={thermometerError}
+          worldCategory={worldCategory}
+          courseValueColumns={courseValueColumns}
+          courseValueSettings={courseValueSettings}
+          stages={stages}
+        />
       )}
 
-      {/* Progress Matrix View */}
       {viewMode === 'progress' && (
-        <>
-          {/* Progress Matrix */}
-          {studentProgress.length === 0 ? (
-        <div className="bg-white rounded-lg shadow p-12">
-          <div className="text-center mb-6">
-            <Users className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">
-              No hay estudiantes para mostrar
-            </h3>
-            <p className="text-gray-600 mb-4">
-              {filter !== 'all' 
-                ? 'No hay estudiantes que coincidan con el filtro seleccionado'
-                : 'No hay estudiantes con datos de progreso'}
-            </p>
-          </div>
-          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-left">
-            <p className="text-sm text-gray-700 mb-2">
-              <strong>Información de Debug:</strong>
-            </p>
-            <ul className="text-sm text-gray-600 space-y-1">
-              <li>• Estudiantes en el mundo: {students.length}</li>
-              <li>• Misiones del curso: {missions.length}</li>
-              <li>• Total de tareas: {allTasks.length}</li>
-              <li>• Tareas filtradas: {filteredTasks.length}</li>
-              <li>• Filtro activo: {filter}</li>
-              <li>• Misión seleccionada: {selectedMission === 'all' ? 'Todas' : missions.find(m => m.id === selectedMission)?.title || 'Desconocida'}</li>
-            </ul>
-            <p className="text-xs text-gray-500 mt-3">
-              Abre la consola del navegador (F12) para ver más detalles.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="bg-white rounded-lg shadow overflow-hidden">
-          <HorizontalTableRegion
-            label="Matriz de progreso por estudiante y tarea"
-            minWidth={`${Math.max(800, 650 + filteredTasks.length * 56)}px`}
-          >
-            <table className="w-full">
-              <thead className="bg-gray-50 border-b border-gray-200">
-                <tr>
-                  <th className="sticky left-0 z-20 min-w-[220px] bg-gray-50 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 sm:px-6">
-                    Estudiante
-                  </th>
-                  <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Progreso
-                  </th>
-                  <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    XP Total
-                  </th>
-                  {filteredTasks.map((task, index) => (
-                    <th
-                      key={task.id}
-                      className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider"
-                      title={task.title}
-                    >
-                      T{index + 1}
-                    </th>
-                  ))}
-                  <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Acciones
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {studentProgress.map((progress) => (
-                  <tr key={progress.student.id} className="hover:bg-gray-50">
-                    <td className="sticky left-0 z-10 min-w-[220px] whitespace-nowrap bg-white px-4 py-4 sm:px-6">
-                      <div className="flex items-center">
-                        <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center text-primary-600 font-semibold mr-3">
-                          {progress.student.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">
-                            {progress.student.name}
-                          </p>
-                          <p className="text-xs text-gray-500">
-                            {progress.student.email}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-center">
-                      <div className="flex items-center justify-center space-x-2">
-                        <div className="w-32 bg-gray-200 rounded-full h-2">
-                          <div
-                            className={`h-2 rounded-full ${
-                              progress.completionRate === 100
-                                ? 'bg-green-500'
-                                : progress.completionRate > 0
-                                ? 'bg-yellow-500'
-                                : 'bg-gray-300'
-                            }`}
-                            style={{ width: `${progress.completionRate}%` }}
-                          />
-                        </div>
-                        <span className="text-sm font-semibold text-gray-900">
-                          {progress.completionRate}%
-                        </span>
-                      </div>
-                      <p className="text-xs text-gray-500 mt-1">
-                        {progress.completedTasks}/{progress.totalTasks} tareas
-                      </p>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-center">
-                      <span className="text-sm font-semibold text-primary-600">
-                        {progress.totalXP} XP
-                      </span>
-                    </td>
-                    {filteredTasks.map((task) => {
-                      const taskProgress = progress.taskProgress.get(task.id);
-                      return (
-                        <td key={task.id} className="px-4 py-4 text-center">
-                          <div className="flex justify-center" title={task.title}>
-                            {getTaskStatusIcon(taskProgress || null)}
-                          </div>
-                        </td>
-                      );
-                    })}
-                    <td className="px-6 py-4 whitespace-nowrap text-center">
-                      <button
-                        onClick={() => {
-                          setSelectedStudent(progress.student);
-                          setShowActions(true);
-                        }}
-                        className="text-secondary-600 hover:text-secondary-700 font-medium text-sm"
-                      >
-                        Acciones
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </HorizontalTableRegion>
-        </div>
-      )}
-
-      {/* Actions Modal */}
-      {showActions && selectedStudent && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-semibold text-gray-900">
-                Acciones Manuales
-              </h3>
-              <button
-                onClick={() => {
-                  setShowActions(false);
-                  setSelectedStudent(null);
-                }}
-                className="text-gray-400 hover:text-gray-600"
-              >
-                <XCircle className="w-6 h-6" />
-              </button>
-            </div>
-
-            <div className="mb-4 p-4 bg-gray-50 rounded-lg">
-              <p className="text-sm text-gray-600">Estudiante:</p>
-              <p className="font-semibold text-gray-900">{selectedStudent.name}</p>
-              <p className="text-sm text-gray-500">{selectedStudent.email}</p>
-            </div>
-
-            <div className="space-y-3">
-              <button
-                onClick={() => {
-                  const amount = prompt('¿Cuánto XP deseas bonificar?');
-                  if (amount && !isNaN(Number(amount))) {
-                    handleBonusXP(selectedStudent.id, Number(amount));
-                    setShowActions(false);
-                  }
-                }}
-                className="w-full flex items-center space-x-3 p-4 border border-gray-200 rounded-lg hover:border-primary-300 hover:bg-primary-50 transition-colors"
-              >
-                <div className="w-10 h-10 bg-primary-100 rounded-lg flex items-center justify-center">
-                  <Gift className="w-5 h-5 text-primary-600" />
-                </div>
-                <div className="text-left">
-                  <p className="font-semibold text-gray-900">Bonificar XP</p>
-                  <p className="text-sm text-gray-600">Otorgar XP adicional</p>
-                </div>
-              </button>
-
-              <button
-                onClick={() => {
-                  // TODO: Show badge selector
-                  alert('Función de badges en desarrollo');
-                }}
-                className="w-full flex items-center space-x-3 p-4 border border-gray-200 rounded-lg hover:border-primary-300 hover:bg-primary-50 transition-colors"
-              >
-                <div className="w-10 h-10 bg-yellow-100 rounded-lg flex items-center justify-center">
-                  <Medal className="w-5 h-5 text-yellow-600" />
-                </div>
-                <div className="text-left">
-                  <p className="font-semibold text-gray-900">Otorgar Badge</p>
-                  <p className="text-sm text-gray-600">Reconocimiento especial</p>
-                </div>
-              </button>
-
-              <button
-                onClick={() => {
-                  navigate(`/docente/estudiantes/${selectedStudent.id}/perfil`);
-                }}
-                className="w-full flex items-center space-x-3 p-4 border border-gray-200 rounded-lg hover:border-primary-300 hover:bg-primary-50 transition-colors"
-              >
-                <div className="w-10 h-10 bg-secondary-100 rounded-lg flex items-center justify-center">
-                  <Users className="w-5 h-5 text-secondary-600" />
-                </div>
-                <div className="text-left">
-                  <p className="font-semibold text-gray-900">Ver Perfil</p>
-                  <p className="text-sm text-gray-600">Detalles del estudiante</p>
-                </div>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-        </>
+        <MonitoreoProgressTab
+          studentProgress={studentProgress}
+          filter={filter}
+          studentsCount={students.length}
+          missions={missions}
+          allTasks={allTasks}
+          filteredTasks={filteredTasks}
+          selectedMission={selectedMission}
+          getTaskStatusIcon={getTaskStatusIcon}
+          showActions={showActions}
+          selectedStudent={selectedStudent}
+          onOpenActions={(student) => {
+            setSelectedStudent(student);
+            setShowActions(true);
+          }}
+          onCloseActions={() => {
+            setShowActions(false);
+            setSelectedStudent(null);
+          }}
+          onBonusXP={handleBonusXP}
+          onNavigateProfile={(studentId) => navigate(`/docente/estudiantes/${studentId}/perfil`)}
+        />
       )}
     </div>
   );

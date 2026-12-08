@@ -1,4 +1,4 @@
-import { createContext, useState, useEffect } from 'react';
+import { createContext, useState, useEffect, useRef, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { 
@@ -9,6 +9,7 @@ import {
   onAuthStateChanged
 } from 'firebase/auth';
 import { auth } from '../config/firebase-auth';
+import { queryClient } from '../config/query-client';
 import type { User, UserRole } from '../types/user.types';
 
 interface AuthContextType {
@@ -41,37 +42,48 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [userProfile, setUserProfile] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingProfile, setLoadingProfile] = useState(false);
+  const loadingProfileRef = useRef(false);
+  const inFlightProfileRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
 
-  // Refresh user profile from Firestore
-  const refreshUserProfile = async (requestedUserId?: string) => {
+  // Refresh user profile from Firestore (deduplicated per userId via refs)
+  const refreshUserProfile = useCallback(async (requestedUserId?: string) => {
     const userId = requestedUserId ?? user?.uid;
     if (!userId) {
       setUserProfile(null);
+      loadingProfileRef.current = false;
       setLoadingProfile(false);
       return;
     }
 
-    // Si ya estamos cargando, no hacer nada para evitar múltiples cargas
-    if (loadingProfile && !requestedUserId) {
-      return;
+    if (
+      loadingProfileRef.current &&
+      inFlightProfileRef.current?.userId === userId
+    ) {
+      return inFlightProfileRef.current.promise;
     }
 
-    try {
-      setLoadingProfile(true);
-      const { userService } = await import('../services/user.service');
-      const profile = await userService.getById(userId);
-      if (profile) {
-        setUserProfile(profile);
-      } else {
+    const requestPromise = (async () => {
+      try {
+        loadingProfileRef.current = true;
+        setLoadingProfile(true);
+        const { userService } = await import('../services/user.service');
+        const profile = await userService.getById(userId);
+        setUserProfile(profile ?? null);
+      } catch (error) {
+        console.error('❌ AuthContext: Error loading user profile:', error);
         setUserProfile(null);
+      } finally {
+        loadingProfileRef.current = false;
+        setLoadingProfile(false);
+        if (inFlightProfileRef.current?.userId === userId) {
+          inFlightProfileRef.current = null;
+        }
       }
-    } catch (error) {
-      console.error('❌ AuthContext: Error loading user profile:', error);
-      setUserProfile(null);
-    } finally {
-      setLoadingProfile(false);
-    }
-  };
+    })();
+
+    inFlightProfileRef.current = { userId, promise: requestPromise };
+    return requestPromise;
+  }, [user?.uid]);
 
   // Listen to Firebase Auth state changes
   useEffect(() => {
@@ -85,14 +97,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
   // Load user profile when Firebase user changes
   useEffect(() => {
-    if (user) {
-      refreshUserProfile();
+    if (user?.uid) {
+      void refreshUserProfile(user.uid);
     } else {
       setUserProfile(null);
+      loadingProfileRef.current = false;
       setLoadingProfile(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user?.uid, refreshUserProfile]);
 
   const login = async (email: string, password: string) => {
     await signInWithEmailAndPassword(auth, email, password);
@@ -100,17 +112,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
   const loginWithGoogle = async () => {
     const provider = new GoogleAuthProvider();
-    const userCredential = await signInWithPopup(auth, provider);
-    
-    // Check if user profile exists, if not redirect to complete registration
-    const { userService } = await import('../services/user.service');
-    await userService.getById(userCredential.user.uid);
-    // Profile existence will be handled by app routing
+    await signInWithPopup(auth, provider);
+    // onAuthStateChanged triggers a single profile load via refreshUserProfile
   };
 
   const logout = async () => {
     await signOut(auth);
     setUserProfile(null);
+    queryClient.clear();
   };
 
   const value: AuthContextType = {

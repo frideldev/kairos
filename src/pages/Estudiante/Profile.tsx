@@ -25,7 +25,7 @@ import { AuthContext } from '../../contexts/AuthContext';
 import { userService } from '../../services/user.service';
 import { progressService } from '../../services/progress.service';
 import { missionService } from '../../services/mission.service';
-import { cachedFetch, CACHE_TTL } from '../../utils/sessionCache';
+import { fetchWithQueryCache, QUERY_STALE_TIME } from '../../hooks/queries/useQueryData';
 
 import type { User } from '../../types/user.types';
 import type { Mission } from '../../types/mission.types';
@@ -114,7 +114,7 @@ export default function EstudianteProfile() {
       // ✅ Sprint 2+3: Paralelo + caché 5 min por misión
       const missionIds = Array.from(uniqueMissionIds);
       const missionResults = await Promise.all(
-        missionIds.map(mId => cachedFetch(`mission_${mId}`, CACHE_TTL.CONTENT, () => missionService.getById(mId)))
+        missionIds.map(mId => fetchWithQueryCache(['missions', mId], QUERY_STALE_TIME.CONTENT, () => missionService.getById(mId)))
       );
 
       const history: MissionHistory[] = [];
@@ -144,7 +144,7 @@ export default function EstudianteProfile() {
 
       // ✅ SPRINT 1+3: Ranking por xp_total directo + caché 90 s
       const profileWorldId = user.world_id || '';
-      const allStudents = await cachedFetch(`users_role_estudiante_${profileWorldId}`, CACHE_TTL.RANKING, () => userService.getByRole(profileWorldId, 'estudiante'));
+      const allStudents = await fetchWithQueryCache(['users', 'role', 'estudiante', profileWorldId], QUERY_STALE_TIME.RANKING, () => userService.getByRole(profileWorldId, 'estudiante'));
       const sortedStudents = [...allStudents].sort((a, b) => (b.xp_total || 0) - (a.xp_total || 0));
       const currentRank = sortedStudents.findIndex(s => s.id === currentUser.uid) + 1;
 

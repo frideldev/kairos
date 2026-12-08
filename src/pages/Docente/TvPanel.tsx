@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
-  Download,
   Eye,
   EyeOff,
   LockKeyhole,
@@ -23,26 +22,25 @@ import {
   Sun,
   Swords,
   Trophy,
-  Users,
-  X
+  Users
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { courseService } from '../../services/course.service';
 import { useTvPanel } from '../../hooks/useTvPanel';
 import { useTvPanelSettings } from '../../hooks/useTvPanelSettings';
-import type {
-  TvActivity,
-  TvFeedItem,
-  TvGamingInstance,
-  TvGamingReward,
-  TvMember
-} from '../../utils/tv-panel';
 import {
   buildTvSessionSummary,
   buildTvSessionSummaryCsv,
   formatTvName
 } from '../../utils/tv-panel';
 import type { TvNamePrivacy, TvPanelSection } from '../../types/tv-panel-settings.types';
+import {
+  ChallengesView,
+  FeedList,
+  MemberRow,
+} from '../../components/Docente/TvPanel/TvPanelViews';
+import { formatTvTime } from '../../components/Docente/TvPanel/tvFormatters';
+import { TvSummaryDialog } from '../../components/Docente/TvPanel/TvSummaryDialog';
 import './TvPanel.css';
 
 const ROTATION_INTERVAL_MS = 25_000;
@@ -63,164 +61,6 @@ const SECTION_LABELS: Record<TvPanelSection, string> = {
   challenges: 'Actividades y gaming',
   qr: 'Código QR de asistencia'
 };
-
-const GAMING_STATUS: Record<string, string> = {
-  open: 'En juego',
-  in_review: 'En revisión',
-  objected: 'Con objeción',
-  resolved: 'Resuelto',
-  closed: 'Finalizado'
-};
-
-const REWARD_RESULT: Record<string, string> = {
-  accepted: 'Auditoría aceptada',
-  objection_accepted: 'Objeción aceptada',
-  objection_founded: 'Objeción fundada',
-  objection_unfounded: 'Objeción no fundada'
-};
-
-const formatTime = (ms: number) =>
-  new Date(ms).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
-
-const formatXP = (xp: number) => `${xp > 0 ? '+' : ''}${xp} XP`;
-
-function MemberRow({ member, privacy }: { member: TvMember; privacy: TvNamePrivacy }) {
-  const state = !member.present ? 'Ausente' : member.punctual ? 'Puntual' : 'Tarde';
-  return (
-    <li className={`tv-member${member.present ? '' : ' tv-member-absent'}`}>
-      <span className={`tv-dot tv-dot-${!member.present ? 'off' : member.punctual ? 'ok' : 'late'}`} aria-hidden="true" />
-      <span className="tv-member-name">{formatTvName(member.name, privacy)}</span>
-      <span className={`tv-member-status${member.present ? (member.punctual ? ' tv-member-punctual' : ' tv-member-late') : ''}`}>
-        {state}
-      </span>
-      {member.xp !== 0 && <span className="tv-member-xp">{formatXP(member.xp)}</span>}
-    </li>
-  );
-}
-
-function FeedList({
-  items,
-  newIds,
-  privacy
-}: {
-  items: TvFeedItem[];
-  newIds: Set<string>;
-  privacy: TvNamePrivacy;
-}) {
-  if (items.length === 0) {
-    return <p className="tv-feed-empty">El XP ganado en clase aparecerá aquí en tiempo real.</p>;
-  }
-
-  return (
-    <ol className="tv-feed-list" aria-live="polite">
-      {items.map(item => (
-        <li key={item.id} className={`tv-feed-item${newIds.has(item.id) ? ' tv-feed-item-new' : ''}`}>
-          <span className="tv-feed-xp">{formatXP(item.xp)}</span>
-          <span className="tv-feed-text">
-            <strong>{formatTvName(item.studentName, privacy)}</strong>
-            <span>{item.teamName ? `${item.teamName} · ` : ''}{item.label}</span>
-          </span>
-          <time className="tv-feed-time">{formatTime(item.at_ms)}</time>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function ChallengesView({
-  activities,
-  gamingInstances,
-  gamingRewards,
-  teams
-}: {
-  activities: TvActivity[];
-  gamingInstances: TvGamingInstance[];
-  gamingRewards: TvGamingReward[];
-  teams: Array<{ id: string; name: string }>;
-}) {
-  const teamNames = new Map(teams.map(team => [team.id, team.name]));
-
-  return (
-    <section className="tv-challenges" aria-label="Actividades y gaming del día">
-      <div className="tv-challenge-column">
-        <h3 className="tv-challenge-heading"><Sparkles aria-hidden="true" />Actividades de hoy</h3>
-        {activities.length === 0
-          ? <p className="tv-feed-empty">No hay actividades generales programadas para hoy.</p>
-          : (
-            <ul className="tv-challenge-list">
-              {activities.map(activity => (
-                <li key={activity.id} className="tv-challenge-card">
-                  <div className="tv-challenge-card-head">
-                    <strong>{activity.title}</strong>
-                    <span className="tv-challenge-xp">{activity.xpReward} XP</span>
-                  </div>
-                  <span className="tv-challenge-value">Valor: {activity.valueName}</span>
-                  <span className="tv-activity-timing">
-                    {activity.isSessionLinked ? 'Vinculada a la sesión QR' : 'Disponible hoy'}
-                  </span>
-                  {activity.valueDescription && <p>{activity.valueDescription}</p>}
-                  {activity.xpBonusSession > 0 && (
-                    <span className="tv-challenge-bonus">
-                      +{activity.xpBonusSession} XP adicional en clase
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-      </div>
-
-      <div className="tv-challenge-column">
-        <h3 className="tv-challenge-heading"><Swords aria-hidden="true" />Gaming</h3>
-        {gamingInstances.length === 0
-          ? <p className="tv-feed-empty">No hay retos de gaming activos o actualizados hoy.</p>
-          : (
-            <ul className="tv-challenge-list">
-              {gamingInstances.map(instance => (
-                <li key={instance.id} className="tv-challenge-card">
-                  <div className="tv-challenge-card-head">
-                    <strong>{instance.displayName}</strong>
-                    <span className={`tv-gaming-status tv-gaming-${instance.status}`}>
-                      {GAMING_STATUS[instance.status] ?? instance.status}
-                    </span>
-                  </div>
-                  <span className="tv-challenge-value">{instance.pluginName}</span>
-                  {instance.mission && <p>{instance.mission}</p>}
-                  {instance.teamAssignments.length > 0 && (
-                    <ul className="tv-gaming-pairs">
-                      {instance.teamAssignments.map(assignment => (
-                        <li key={`${instance.id}:${assignment.audited_team_id}`}>
-                          <span>{teamNames.get(assignment.audited_team_id) ?? 'Equipo'} presenta</span>
-                          <span>{teamNames.get(assignment.auditor_team_id) ?? 'Equipo'} audita</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-
-        <h4 className="tv-rewards-heading">XP de gaming otorgado hoy</h4>
-        {gamingRewards.length === 0
-          ? <p className="tv-feed-empty">Los resultados auditados aparecerán aquí.</p>
-          : (
-            <ol className="tv-gaming-rewards">
-              {gamingRewards.map(reward => (
-                <li key={reward.id}>
-                  <span>
-                    <strong>{teamNames.get(reward.auditedTeamId) ?? 'Equipo'}</strong>
-                    <small>{REWARD_RESULT[reward.result] ?? 'Resultado auditado'}</small>
-                  </span>
-                  <strong className="tv-challenge-xp">+{reward.xpDelta} XP</strong>
-                </li>
-              ))}
-            </ol>
-          )}
-      </div>
-    </section>
-  );
-}
 
 export default function TvPanel() {
   const { courseId } = useParams<{ courseId: string }>();
@@ -490,7 +330,7 @@ export default function TvPanel() {
           </span>
           <span className="tv-chip"><Users aria-hidden="true" />{displaySnapshot.board.presentCount} presentes</span>
           <span className="tv-chip"><Sparkles aria-hidden="true" />{displaySnapshot.board.totalXP} XP hoy</span>
-          <span className="tv-chip"><Clock3 aria-hidden="true" />{formatTime(frozen?.at ?? now)}</span>
+          <span className="tv-chip"><Clock3 aria-hidden="true" />{formatTvTime(frozen?.at ?? now)}</span>
         </div>
 
         <div className="tv-actions">
@@ -566,7 +406,7 @@ export default function TvPanel() {
       {frozen && (
         <p className="tv-frozen-banner" role="status">
           <LockKeyhole aria-hidden="true" />
-          Pantalla congelada a las {formatTime(frozen.at)}. Los datos se actualizarán al reanudar.
+          Pantalla congelada a las {formatTvTime(frozen.at)}. Los datos se actualizarán al reanudar.
         </p>
       )}
 
@@ -811,103 +651,20 @@ export default function TvPanel() {
         </div>
       </section>
 
-      <dialog
-        ref={summaryDialogRef}
-        className="tv-summary-dialog"
-        aria-labelledby="tv-summary-title"
-        onClose={() => {
+      <TvSummaryDialog
+        dialogRef={summaryDialogRef}
+        sessionSummary={sessionSummary}
+        courseName={courseName}
+        failed={failed}
+        privacyMode={settings.privacy_mode}
+        onCloseDialog={() => {
           if (shownSummarySessionId) {
             setDismissedSummaryIds(current => new Set(current).add(shownSummarySessionId));
           }
           setSummarySessionId(null);
         }}
-      >
-        {sessionSummary && (
-          <div className="tv-summary">
-            <header className="tv-summary-header">
-              <div>
-                <p className="tv-summary-eyebrow">Sesión finalizada</p>
-                <h2 id="tv-summary-title">Resumen del día</h2>
-                <p>{courseName || 'Curso'} · {sessionSummary.session.title}</p>
-              </div>
-              <button
-                type="button"
-                className="tv-btn"
-                onClick={() => summaryDialogRef.current?.close()}
-                aria-label="Cerrar resumen"
-              >
-                <X aria-hidden="true" />
-              </button>
-            </header>
-            {failed && (
-              <p className="tv-alert" role="alert">
-                Algunos datos no están disponibles; el resumen puede estar incompleto.
-              </p>
-            )}
-            <div className="tv-summary-meta">
-              <span>Inicio: {formatTime(sessionSummary.session.startedMs)}</span>
-              <span>Cierre: {formatTime(sessionSummary.session.endedMs)}</span>
-            </div>
-            <div className="tv-summary-stats">
-              <article><strong>{sessionSummary.presentCount}/{sessionSummary.session.totalStudents}</strong><span>Asistencia</span></article>
-              <article><strong>{sessionSummary.punctualCount}</strong><span>Puntuales</span></article>
-              <article><strong>{sessionSummary.lateCount}</strong><span>Tardíos</span></article>
-              <article><strong>{sessionSummary.absentCount}</strong><span>Ausentes</span></article>
-              <article><strong>{sessionSummary.totalXP}</strong><span>XP ganado hoy</span></article>
-            </div>
-            <section className="tv-summary-section" aria-labelledby="tv-summary-teams">
-              <h3 id="tv-summary-teams">XP por equipo</h3>
-              <div className="tv-summary-table-wrap">
-                <table className="tv-summary-table">
-                  <thead><tr><th>Equipo</th><th>Presentes</th><th>Integrantes</th><th>XP hoy</th></tr></thead>
-                  <tbody>
-                    {sessionSummary.teams.map(team => (
-                      <tr key={team.id}>
-                        <th scope="row">{team.name}</th>
-                        <td>{team.presentCount}</td>
-                        <td>{team.memberCount}</td>
-                        <td>{team.xp} XP</td>
-                      </tr>
-                    ))}
-                    {sessionSummary.teams.length === 0 && (
-                      <tr><td colSpan={4}>No hay equipos ni XP registrados hoy.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-            <section className="tv-summary-section" aria-labelledby="tv-summary-highlights">
-              <h3 id="tv-summary-highlights">Mejores momentos · mayores recompensas de XP</h3>
-              {sessionSummary.highlights.length === 0
-                ? <p className="tv-feed-empty">Aún no se registró XP hoy.</p>
-                : (
-                  <ol className="tv-summary-highlights">
-                    {sessionSummary.highlights.map(item => (
-                      <li key={item.id}>
-                        <span>
-                          <strong>{formatTvName(item.studentName, settings.privacy_mode)}</strong>
-                          <small>{item.teamName ? `${item.teamName} · ` : ''}{item.label}</small>
-                        </span>
-                        <strong>+{item.xp} XP</strong>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-            </section>
-            <footer className="tv-summary-actions">
-              <button
-                type="button"
-                className="tv-btn tv-summary-export"
-                onClick={exportSummary}
-                disabled={failed}
-              >
-                <Download aria-hidden="true" />
-                Exportar CSV
-              </button>
-            </footer>
-          </div>
-        )}
-      </dialog>
+        onExportSummary={exportSummary}
+      />
     </main>
   );
 }

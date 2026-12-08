@@ -10,7 +10,9 @@ import {
   where
 } from 'firebase/firestore';
 import type { DocumentData, DocumentSnapshot, Transaction } from 'firebase/firestore';
+import { FEATURE_FLAGS } from '../config/features';
 import { db } from '../config/firebase';
+import { syndicatesCfService } from './syndicates-cf.service';
 import type {
   CourseTeamMembership,
   ResolvedCourseTeamMembership,
@@ -286,6 +288,11 @@ export const courseTeamMembershipService = {
     syndicateId: string,
     proposedMemberIds: string[] = [userId]
   ): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SYNDICATE) {
+      await syndicatesCfService.requestJoin(courseId, syndicateId, proposedMemberIds);
+      return;
+    }
+
     assertUniqueStudentIds(proposedMemberIds, userId);
 
     const requestDocument = requestRef(userId, courseId);
@@ -387,6 +394,11 @@ export const courseTeamMembershipService = {
   },
 
   async requestLeave(userId: string, courseId: string): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SYNDICATE) {
+      await syndicatesCfService.requestLeave(courseId);
+      return;
+    }
+
     const requestDocument = requestRef(userId, courseId);
     const memberDocument = membershipRef(userId, courseId);
     const profileDocument = doc(db, 'users', userId);
@@ -446,6 +458,11 @@ export const courseTeamMembershipService = {
   },
 
   async cancelRequest(userId: string, courseId: string): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SYNDICATE) {
+      await syndicatesCfService.cancelRequest(courseId);
+      return;
+    }
+
     const requestDocument = requestRef(userId, courseId);
     await runTransaction(db, async transaction => {
       const request = await transaction.get(requestDocument);
@@ -526,6 +543,11 @@ export const courseTeamMembershipService = {
     syndicateId: string,
     actorId: string
   ): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SYNDICATE) {
+      await syndicatesCfService.assignStudent(userId, courseId, syndicateId);
+      return;
+    }
+
     await applyTeacherMembershipChange(userId, courseId, syndicateId, null, actorId);
   },
 
@@ -535,6 +557,11 @@ export const courseTeamMembershipService = {
     syndicateId: string,
     actorId: string
   ): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SYNDICATE) {
+      await syndicatesCfService.removeStudent(userId, courseId, syndicateId);
+      return;
+    }
+
     await applyTeacherMembershipChange(userId, courseId, null, syndicateId, actorId);
   },
 
@@ -543,6 +570,11 @@ export const courseTeamMembershipService = {
     courseId: string,
     reviewerId: string
   ): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SYNDICATE) {
+      await syndicatesCfService.approveRequest(userId, courseId);
+      return;
+    }
+
     await this.ensureMemberCounters(courseId);
 
     const requestDocument = requestRef(userId, courseId);
@@ -776,6 +808,11 @@ export const courseTeamMembershipService = {
     reviewerId: string,
     rejectionReason?: string
   ): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_SYNDICATE) {
+      await syndicatesCfService.rejectRequest(userId, courseId, rejectionReason);
+      return;
+    }
+
     const requestDocument = requestRef(userId, courseId);
     await runTransaction(db, async transaction => {
       const request = await transaction.get(requestDocument);

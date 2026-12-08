@@ -9,7 +9,9 @@ import {
   orderBy,
   Timestamp,
 } from 'firebase/firestore';
+import { FEATURE_FLAGS } from '../config/features';
 import { db } from '../config/firebase';
+import { streaksCfService } from './streaks-cf.service';
 import type {
   AbsenceJustification,
   CreateAbsenceJustification,
@@ -28,6 +30,10 @@ export class AbsenceJustificationService {
     data: CreateAbsenceJustification,
     grantedBy: string
   ): Promise<string> {
+    if (FEATURE_FLAGS.USE_CF_JUSTIFICATIONS || FEATURE_FLAGS.USE_CF_STREAKS) {
+      return streaksCfService.createJustification(data);
+    }
+
     const ref = await addDoc(collection(db, COLL), {
       ...data,
       granted_by: grantedBy,
@@ -56,6 +62,11 @@ export class AbsenceJustificationService {
     revokedBy: string,
     revokeReason: string
   ): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_JUSTIFICATIONS || FEATURE_FLAGS.USE_CF_STREAKS) {
+      await streaksCfService.revokeJustification(justId, revokeReason);
+      return;
+    }
+
     await updateDoc(doc(db, COLL, justId), {
       status: 'revoked',
       revoked_by: revokedBy,

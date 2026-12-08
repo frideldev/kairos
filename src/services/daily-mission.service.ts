@@ -25,6 +25,8 @@ import type {
   PendingDailyMissionCompletion,
   DailyMissionAudience
 } from '../types/daily-mission.types';
+import { FEATURE_FLAGS } from '../config/features';
+import { dailyMissionCfService } from './daily-mission-cf.service';
 import { StreakService } from './streak.service';
 import { SoftSkillService } from './soft-skill.service';
 import { courseXPEntry, courseXPEntryRef } from './course-xp.service';
@@ -339,6 +341,15 @@ export class DailyMissionService {
     data: CompleteDailyMission
   ): Promise<{ success: boolean; message: string; completionId?: string }> {
     try {
+      if (FEATURE_FLAGS.USE_CF_DAILY_MISSION) {
+        const result = await dailyMissionCfService.completeDailyMission(data);
+        return {
+          success: result.success,
+          message: result.message,
+          ...(result.completionId ? { completionId: result.completionId } : {})
+        };
+      }
+
       // 1. Obtener misión
       const missionSnap = await getDoc(doc(db, this.MISSIONS, data.daily_mission_id));
       if (!missionSnap.exists()) {
@@ -495,6 +506,11 @@ export class DailyMissionService {
     completionId: string,
     docenteId: string
   ): Promise<void> {
+    if (FEATURE_FLAGS.USE_CF_DAILY_MISSION) {
+      await dailyMissionCfService.approveDailyMission(completionId);
+      return;
+    }
+
     const completionSnap = await getDoc(doc(db, this.COMPLETIONS, completionId));
     if (!completionSnap.exists()) throw new Error('Completion not found');
 

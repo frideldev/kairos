@@ -1,12 +1,6 @@
-import { useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import type { GuardianType } from '../../types/user.types';
-import { getGuardianPhase, getXpToNextPhase, GUARDIAN_META } from './utils';
-import { IgnisSVG } from './guardians/ignis';
-import { ZaraSVG } from './guardians/zara';
-import { PetraSVG } from './guardians/petra';
-import { LunaSVG } from './guardians/luna';
-import { FloraSVG } from './guardians/flora';
-import { NoxSVG } from './guardians/nox';
+import { getGuardianPhase, getXpToNextPhase, GUARDIAN_META, type GuardianPhase } from './utils';
 
 // ─── CSS de animaciones (inyectadas una sola vez) ───────────────────────────
 const GUARDIAN_STYLES = `
@@ -49,14 +43,50 @@ const GUARDIAN_STYLES = `
 }
 `;
 
-// ─── Mapa de SVGs por tipo ──────────────────────────────────────────────────
-const SVG_MAP = {
-  ignis: IgnisSVG,
-  zara: ZaraSVG,
-  petra: PetraSVG,
-  luna: LunaSVG,
-  flora: FloraSVG,
-  nox: NoxSVG,
+interface LazyGuardianSvgProps {
+  phase: GuardianPhase;
+  size: number;
+}
+
+const LazyIgnis = lazy(() =>
+  import('./guardians/ignis').then((m) => ({
+    default: ({ phase, size }: LazyGuardianSvgProps) => <>{m.IgnisSVG[phase](size)}</>,
+  }))
+);
+const LazyZara = lazy(() =>
+  import('./guardians/zara').then((m) => ({
+    default: ({ phase, size }: LazyGuardianSvgProps) => <>{m.ZaraSVG[phase](size)}</>,
+  }))
+);
+const LazyPetra = lazy(() =>
+  import('./guardians/petra').then((m) => ({
+    default: ({ phase, size }: LazyGuardianSvgProps) => <>{m.PetraSVG[phase](size)}</>,
+  }))
+);
+const LazyLuna = lazy(() =>
+  import('./guardians/luna').then((m) => ({
+    default: ({ phase, size }: LazyGuardianSvgProps) => <>{m.LunaSVG[phase](size)}</>,
+  }))
+);
+const LazyFlora = lazy(() =>
+  import('./guardians/flora').then((m) => ({
+    default: ({ phase, size }: LazyGuardianSvgProps) => <>{m.FloraSVG[phase](size)}</>,
+  }))
+);
+const LazyNox = lazy(() =>
+  import('./guardians/nox').then((m) => ({
+    default: ({ phase, size }: LazyGuardianSvgProps) => <>{m.NoxSVG[phase](size)}</>,
+  }))
+);
+
+// ─── Mapa de SVGs lazy por tipo ─────────────────────────────────────────────
+const LAZY_SVG_MAP = {
+  ignis: LazyIgnis,
+  zara: LazyZara,
+  petra: LazyPetra,
+  luna: LazyLuna,
+  flora: LazyFlora,
+  nox: LazyNox,
 } as const;
 
 // ─── Colores del badge por fase ─────────────────────────────────────────────
@@ -112,7 +142,7 @@ export default function KairosGuardian({
   const phase = useMemo(() => getGuardianPhase(xp), [xp]);
   const xpInfo = useMemo(() => getXpToNextPhase(xp), [xp]);
   const meta = GUARDIAN_META[guardianType];
-  const svgMap = SVG_MAP[guardianType];
+  const GuardianSvgComponent = LAZY_SVG_MAP[guardianType];
 
   const animClass = celebrating
     ? 'guardian-celebrate'
@@ -128,7 +158,16 @@ export default function KairosGuardian({
     <div className={`relative inline-flex flex-col items-center gap-1 ${className}`}>
       {/* Guardian SVG */}
       <div className={`relative ${animClass}`} style={{ width: size, height: size }}>
-        {svgMap[phase](size)}
+        <Suspense
+          fallback={
+            <div
+              className="rounded-full bg-gray-200/70 animate-pulse"
+              style={{ width: size, height: size }}
+            />
+          }
+        >
+          <GuardianSvgComponent phase={phase} size={size} />
+        </Suspense>
 
         {/* Badge de fase */}
         {showBadge && (

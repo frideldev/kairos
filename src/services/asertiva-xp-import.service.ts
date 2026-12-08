@@ -9,7 +9,9 @@ import {
   Timestamp,
   updateDoc
 } from 'firebase/firestore';
+import { FEATURE_FLAGS } from '../config/features';
 import { db } from '../config/firebase';
+import { softSkillsCfService } from './soft-skills-cf.service';
 import { isValidAsertivaDateOnly, type AsertivaXPRow } from '../utils/asertiva-xp-import';
 
 const MAX_FILE_NAME_LENGTH = 180;
@@ -190,6 +192,16 @@ export async function importAsertivaXPRows(
   }
   const batchRef = doc(collection(db, 'xp_import_batches'));
   const batchId = batchRef.id;
+
+  if (FEATURE_FLAGS.USE_CF_SOFT_SKILLS || FEATURE_FLAGS.USE_CF_ASERTIVA_IMPORT) {
+    return softSkillsCfService.importAsertivaXp({
+      importBatchId: batchId,
+      fileName: fileName.slice(0, MAX_FILE_NAME_LENGTH),
+      cutoffDate,
+      minimumCutoffDate,
+      rows
+    });
+  }
   await setDoc(batchRef, {
     source: 'asertiva',
     cutoff_date: cutoffDate,

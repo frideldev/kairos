@@ -1,5 +1,3 @@
-import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals';
-
 type ClientErrorKind = 'runtime' | 'unhandled_promise';
 
 const configuredEndpoint = import.meta.env.VITE_KAIROS_TELEMETRY_URL?.trim();
@@ -36,11 +34,17 @@ export function initializeTelemetry(): void {
     });
   };
 
-  onCLS((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
-  onFCP((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
-  onINP((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
-  onLCP((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
-  onTTFB((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
+  void import('web-vitals')
+    .then(({ onCLS, onFCP, onINP, onLCP, onTTFB }) => {
+      onCLS((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
+      onFCP((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
+      onINP((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
+      onLCP((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
+      onTTFB((metric) => send({ type: 'web_vital', name: metric.name, value: metric.value, rating: metric.rating }));
+    })
+    .catch(() => {
+      console.warn('Kairos telemetry could not load web-vitals.');
+    });
 
   let clientErrorCount = 0;
   const reportClientError = (kind: ClientErrorKind) => {

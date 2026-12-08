@@ -85,7 +85,7 @@ function PublicLanding() {
         </div>
       </header>
 
-      <div id="contenido">
+      <div id="contenido" tabIndex={-1}>
         <section className="landing-hero">
           <div className="landing-hero-copy">
             <span className="landing-eyebrow"><Sparkles aria-hidden="true" size={15} /> Kairos by Merakisys · Aprender también puede ser una aventura</span>

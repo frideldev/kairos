@@ -1,6 +1,5 @@
 import { useAuth } from '../hooks/useAuth';
 import { Clock, CheckCircle, Mail, Phone, AlertCircle } from 'lucide-react';
-import logo from '../assets/isotipo.png';
 
 const PendingApproval = () => {
   const { userProfile, logout } = useAuth();
@@ -30,7 +29,7 @@ const PendingApproval = () => {
         <div className="text-center mb-8 animate-fade-in">
           <div className="inline-block p-3 bg-white/80 backdrop-blur-sm rounded-3xl shadow-lg mb-6">
             <img 
-              src={logo} 
+              src="/isotipo.png"
               alt="Kairos Logo" 
               className="w-20 h-20 drop-shadow-lg"
             />

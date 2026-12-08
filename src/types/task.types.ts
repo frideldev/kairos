@@ -3,6 +3,10 @@ import { Timestamp } from 'firebase/firestore';
 export interface Task {
   id: string;
   mission_id: string;
+  course_id?: string;
+  audience_type?: TaskAudience;
+  audience_ready?: boolean;
+  student_can_submit?: boolean;
   title: string;
   description?: string;
   xp_value: number;
@@ -12,8 +16,12 @@ export interface Task {
   updated_at: Timestamp;
 }
 
+export type TaskAudience = 'inherit' | 'selected';
+
 export interface CreateTask {
   mission_id: string;
+  audience_type?: TaskAudience;
+  assigned_student_ids?: string[];
   title: string;
   description?: string;
   xp_value: number;
@@ -22,6 +30,8 @@ export interface CreateTask {
 }
 
 export interface UpdateTask {
+  audience_type?: TaskAudience;
+  assigned_student_ids?: string[];
   title?: string;
   description?: string;
   xp_value?: number;

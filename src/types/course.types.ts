@@ -1,4 +1,5 @@
 import { Timestamp } from 'firebase/firestore';
+import type { ProactivityWeights } from '../utils/entrepreneurship-thermometer';
 
 export interface CourseModules {
   rankings: boolean;
@@ -19,6 +20,9 @@ export interface Course {
   is_active: boolean;
   modules?: CourseModules;
   course_values?: string[];  // valores del curso para micro-misiones (ej: ['responsabilidad', 'innovacion'])
+  streak_value_id?: string;
+  ranking_value_id?: string;
+  thermometer_proactivity_weights?: ProactivityWeights;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -31,6 +35,7 @@ export interface CreateCourseData {
   is_active?: boolean;
   modules?: CourseModules;
   course_values?: string[];
+  thermometer_proactivity_weights?: ProactivityWeights;
 }
 
 export interface UpdateCourseData {
@@ -39,6 +44,7 @@ export interface UpdateCourseData {
   is_active?: boolean;
   modules?: CourseModules;
   course_values?: string[];
+  thermometer_proactivity_weights?: ProactivityWeights;
 }
 
 export interface CourseWithStats extends Course {

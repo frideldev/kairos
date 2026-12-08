@@ -12,7 +12,7 @@ interface CacheItem<T> {
 }
 
 export class CacheService {
-  private static memoryCache: Map<string, CacheItem<any>> = new Map();
+  private static memoryCache: Map<string, CacheItem<unknown>> = new Map();
   
   /**
    * Almacena un valor en caché con TTL

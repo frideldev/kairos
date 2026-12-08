@@ -19,8 +19,11 @@ import { missionService } from '../../services/mission.service';
 import { progressService } from '../../services/progress.service';
 import { cachedFetch, CACHE_TTL } from '../../utils/sessionCache';
 import LeaderboardTable from '../../components/LeaderboardTable';
+import TeamLeaderboard from '../../components/TeamLeaderboard';
 import type { User } from '../../types/user.types';
 import type { Course } from '../../types/course.types';
+import { isCourseModuleEnabled } from '../../constants/courseModules';
+import { getCourseXPByUser } from '../../services/course-xp.service';
 
 interface LeaderboardEntry {
   user: User;
@@ -143,6 +146,11 @@ export default function EstudianteRankingCurso() {
       console.log('Course mission IDs:', Array.from(courseMissionIds));
       console.log('My course progress:', courseProgress.length);
 
+      const courseXPByUser = await getCourseXPByUser(
+        courseId,
+        missions.map(mission => mission.id)
+      );
+
       // Calculate XP and completed missions per student
       // ⚠️ LIMITACIÓN: Solo podemos ver nuestro propio progreso por seguridad
       // Para otros estudiantes, usamos su xp_total global
@@ -157,8 +165,7 @@ export default function EstudianteRankingCurso() {
           ).map(p => p.mission_id)
         ).size : 0; // No podemos saber las de otros estudiantes
         
-        // Usar XP total del perfil (público)
-        const xp = student.xp_total || 0;
+        const xp = courseXPByUser.get(student.id) ?? 0;
 
         return {
           student,
@@ -343,6 +350,14 @@ export default function EstudianteRankingCurso() {
             title={`Ranking de ${course.name}`}
             emptyMessage="No hay estudiantes en este curso"
           />
+          {userProfile?.world_id && currentUser?.uid && (
+            <TeamLeaderboard
+              courseId={course.id}
+              worldId={userProfile.world_id}
+              currentUserId={currentUser.uid}
+              enabled={isCourseModuleEnabled(course.modules, 'teams')}
+            />
+          )}
         </>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 
 interface UsePaginationResult<T> {
   currentItems: T[];
@@ -28,6 +28,11 @@ export function usePagination<T>(
   const [currentPage, setCurrentPage] = useState(1);
   
   const totalPages = Math.ceil(items.length / itemsPerPage);
+
+  if (currentPage > totalPages && totalPages > 0) {
+    setCurrentPage(totalPages);
+  }
+
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
   
@@ -52,14 +57,6 @@ export function usePagination<T>(
   const resetPage = useCallback(() => {
     setCurrentPage(1);
   }, []);
-  
-  // ✅ FIX: Cambiar useMemo a useEffect (no side effects en useMemo)
-  useEffect(() => {
-    // Auto-ajustar si la página actual excede el total de páginas
-    if (currentPage > totalPages && totalPages > 0) {
-      setCurrentPage(totalPages);
-    }
-  }, [items.length, totalPages, currentPage]);
   
   return {
     currentItems,

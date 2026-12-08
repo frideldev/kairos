@@ -1,6 +1,21 @@
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
+interface DebugMission {
+  id: string;
+  title?: unknown;
+  requires_approval?: unknown;
+  is_active?: unknown;
+}
+
+interface DebugProgress {
+  id: string;
+  user_id?: unknown;
+  task_id?: unknown;
+  status?: unknown;
+  approval_status?: unknown;
+}
+
 /**
  * Script de depuración para verificar el estado de las misiones y aprobaciones
  * 
@@ -22,10 +37,10 @@ export async function debugApprovals(courseId: string) {
     
     console.log(`  ✅ Total de misiones: ${missionsSnapshot.size}`);
     
-    const missions: any[] = [];
+    const missions: DebugMission[] = [];
     missionsSnapshot.forEach(doc => {
       const data = doc.data();
-      missions.push({ id: doc.id, ...data });
+      missions.push({ ...data, id: doc.id });
       console.log(`  📄 Misión: "${data.title}"`);
       console.log(`     - ID: ${doc.id}`);
       console.log(`     - requires_approval: ${data.requires_approval ?? 'NO DEFINIDO'}`);
@@ -60,10 +75,10 @@ export async function debugApprovals(courseId: string) {
       
       console.log(`    Registros de progreso: ${progressSnapshot.size}`);
       
-      const progressList: any[] = [];
+      const progressList: DebugProgress[] = [];
       progressSnapshot.forEach(doc => {
         const data = doc.data();
-        progressList.push({ id: doc.id, ...data });
+        progressList.push({ ...data, id: doc.id });
       });
       
       // Filtrar por estado

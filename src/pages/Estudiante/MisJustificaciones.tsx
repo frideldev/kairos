@@ -77,7 +77,11 @@ export default function MisJustificaciones() {
   const toggle = (courseId: string) => {
     setExpanded(prev => {
       const next = new Set(prev);
-      next.has(courseId) ? next.delete(courseId) : next.add(courseId);
+      if (next.has(courseId)) {
+        next.delete(courseId);
+      } else {
+        next.add(courseId);
+      }
       return next;
     });
   };

@@ -19,14 +19,14 @@ export interface Badge {
   user_id: string;
   badge_type: BadgeType;
   earned_at: Timestamp;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 export interface CreateBadgeData {
   world_id: string;
   user_id: string;
   badge_type: BadgeType;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 export interface BadgeDefinition {

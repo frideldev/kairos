@@ -1,6 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { QrCode, Camera, CheckCircle, XCircle, Clock } from 'lucide-react';
 import { BrowserMultiFormatReader } from '@zxing/browser';
+import type { IScannerControls } from '@zxing/browser';
 import { DecodeHintType, BarcodeFormat } from '@zxing/library';
 import { AttendanceService } from '../../services/attendance.service';
 import { ClassSessionService } from '../../services/class-session.service';
@@ -17,7 +18,7 @@ export const QRScanner: React.FC = () => {
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [manualToken, setManualToken] = useState('');
-  const [, setValidationDebug] = useState<any>(null);
+  const [, setValidationDebug] = useState<Record<string, unknown> | null>(null);
   const [debugLogs, setDebugLogs] = useState<{ time: string; level: string; msg: string }[]>([]);
   const [showDebug, setShowDebug] = useState(false);
 
@@ -25,6 +26,14 @@ export const QRScanner: React.FC = () => {
   const isProcessingRef = useRef(false);
   const lastScannedRef = useRef<string>('');
   const scanTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const controlsRef = useRef<IScannerControls | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const scanIdRef = useRef(0);
+
+  useEffect(() => () => {
+    scanIdRef.current += 1;
+    controlsRef.current?.stop();
+  }, []);
 
   // ── Panel de debug en pantalla (para depurar desde móvil sin consola) ──
   const addLog = (level: 'info' | 'warn' | 'error', msg: string) => {
@@ -36,6 +45,7 @@ export const QRScanner: React.FC = () => {
   };
 
   const startScan = async () => {
+    const scanId = ++scanIdRef.current;
     try {
       addLog('info', '▶ startScan iniciado');
       setScanning(true);
@@ -43,69 +53,40 @@ export const QRScanner: React.FC = () => {
       isProcessingRef.current = false;
       lastScannedRef.current = '';
 
-      // Solicitar permisos de cámara con configuración optimizada para móviles
-      addLog('info', 'Solicitando permiso de cámara (facingMode: environment)...');
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { 
-          facingMode: 'environment', // Preferir cámara trasera
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          aspectRatio: { ideal: 16/9 }
-        }
-      });
-      addLog('info', `✅ Stream obtenido — pistas: ${stream.getVideoTracks().map(t => t.label).join(', ') || '(sin etiqueta)'}`);
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      if (scanId !== scanIdRef.current) return;
 
-      const videoElement = document.getElementById('video') as HTMLVideoElement;
+      const videoElement = videoRef.current;
       if (!videoElement) {
         addLog('error', '❌ videoElement no encontrado en DOM');
-        stream.getTracks().forEach(track => track.stop());
         setScanning(false);
         return;
       }
-
-      // Asignar el stream al video element
-      videoElement.srcObject = stream;
-      addLog('info', 'Stream asignado al elemento <video>');
 
       // Configurar hints para optimizar detección de QR
       const hints = new Map();
       hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.QR_CODE]);
       hints.set(DecodeHintType.TRY_HARDER, true);
 
-      // Iniciar el lector de QR con configuración optimizada
       const codeReader = new BrowserMultiFormatReader(hints);
-      
-      // Listar dispositivos de video disponibles después de tener permisos
-      const videoInputDevices = await BrowserMultiFormatReader.listVideoInputDevices();
-      addLog('info', `Cámaras detectadas: ${videoInputDevices.length} — ${videoInputDevices.map(d => d.label || d.deviceId.slice(0,8)).join(' | ')}`);
-      
-      if (videoInputDevices.length === 0) {
-        addLog('error', '❌ Sin cámaras disponibles');
-        alert('No se detectó ninguna cámara');
-        stream.getTracks().forEach(track => track.stop());
-        setScanning(false);
-        return;
-      }
-
-      // Buscar cámara trasera en móviles o usar la primera disponible
-      let selectedDeviceId = videoInputDevices[0].deviceId;
-      const backCamera = videoInputDevices.find(device => 
-        device.label.toLowerCase().includes('back') || 
-        device.label.toLowerCase().includes('trasera') ||
-        device.label.toLowerCase().includes('rear')
-      );
-      if (backCamera) {
-        selectedDeviceId = backCamera.deviceId;
-        addLog('info', `📷 Cámara trasera seleccionada: ${backCamera.label}`);
-      } else {
-        addLog('warn', `⚠️ No se encontró cámara trasera, usando: ${videoInputDevices[0].label || 'primera disponible'}`);
-      }
 
       addLog('info', 'Iniciando decodificación de QR...');
-      const controls = await codeReader.decodeFromVideoDevice(
-        selectedDeviceId,
+      const controls = await codeReader.decodeFromConstraints(
+        {
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            aspectRatio: { ideal: 16 / 9 }
+          }
+        },
         videoElement,
-        async (result, _error) => {
+        async (result, _error, scannerControls) => {
+          if (scanId !== scanIdRef.current) {
+            scannerControls.stop();
+            return;
+          }
+
           // Solo procesar si no estamos ya procesando un código
           if (result && !isProcessingRef.current) {
             const qrToken = result.getText();
@@ -120,16 +101,8 @@ export const QRScanner: React.FC = () => {
             lastScannedRef.current = qrToken;
             isProcessingRef.current = true;
             
-            // Detener la decodificación inmediatamente
-            if (controls) {
-              controls.stop();
-            }
-            
-            // Detener el stream de video
-            const currentStream = videoElement.srcObject as MediaStream;
-            if (currentStream) {
-              currentStream.getTracks().forEach(track => track.stop());
-            }
+            scannerControls.stop();
+            controlsRef.current = null;
             
             setScanning(false);
             await handleScan(qrToken);
@@ -138,12 +111,21 @@ export const QRScanner: React.FC = () => {
           // Ignorar silenciosamente NotFoundException (es normal cuando no hay QR visible)
         }
       );
+      if (scanId !== scanIdRef.current) {
+        controls.stop();
+        return;
+      }
+      controlsRef.current = controls;
       addLog('info', '✅ Decodificador activo, esperando QR...');
-    } catch (error: any) {
-      addLog('error', `❌ Error en startScan — ${error.name}: ${error.message}`);
-      if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+    } catch (error: unknown) {
+      if (scanId !== scanIdRef.current) return;
+      controlsRef.current?.stop();
+      controlsRef.current = null;
+      const scanError = error instanceof Error ? error : new Error(String(error));
+      addLog('error', `❌ Error en startScan — ${scanError.name}: ${scanError.message}`);
+      if (scanError.name === 'NotAllowedError' || scanError.name === 'PermissionDeniedError') {
         alert('Por favor, permite el acceso a la cámara para escanear códigos QR');
-      } else if (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError') {
+      } else if (scanError.name === 'NotFoundError' || scanError.name === 'DevicesNotFoundError') {
         alert('No se encontró ninguna cámara en tu dispositivo');
       } else {
         alert('Error al iniciar el escáner. Por favor, verifica los permisos de cámara.');
@@ -154,6 +136,7 @@ export const QRScanner: React.FC = () => {
 
   const stopScan = () => {
     addLog('info', '⏹ stopScan llamado');
+    scanIdRef.current += 1;
     // Limpiar referencias
     isProcessingRef.current = false;
     lastScannedRef.current = '';
@@ -162,12 +145,8 @@ export const QRScanner: React.FC = () => {
       scanTimeoutRef.current = null;
     }
     
-    const videoElement = document.getElementById('video') as HTMLVideoElement;
-    if (videoElement && videoElement.srcObject) {
-      const stream = videoElement.srcObject as MediaStream;
-      stream.getTracks().forEach(track => track.stop());
-      videoElement.srcObject = null;
-    }
+    controlsRef.current?.stop();
+    controlsRef.current = null;
     setScanning(false);
   };
 
@@ -192,7 +171,7 @@ export const QRScanner: React.FC = () => {
       );
       
       // Guardar debug info si está disponible
-      const debugInfo = (response as any).debugInfo;
+      const debugInfo = response.debugInfo;
       if (debugInfo) {
         setValidationDebug(debugInfo);
         addLog('info', `🔍 debugInfo: ${JSON.stringify(debugInfo).slice(0, 120)}`);
@@ -212,8 +191,9 @@ export const QRScanner: React.FC = () => {
         xp_earned: response.xp_earned,
         message: response.message
       });
-    } catch (error: any) {
-      addLog('error', `❌ Error en handleScan — ${error?.name ?? 'Error'}: ${error?.message ?? String(error)}`);
+    } catch (error: unknown) {
+      const scanError = error instanceof Error ? error : new Error(String(error));
+      addLog('error', `❌ Error en handleScan — ${scanError.name}: ${scanError.message}`);
       setResult({
         success: false,
         is_punctual: false,
@@ -230,25 +210,46 @@ export const QRScanner: React.FC = () => {
     const input = manualToken.trim();
     if (!input) return;
 
-    if (/^\d{6}$/.test(input)) {
-      // Código corto de 6 dígitos → resolver qr_token
-      const session = await ClassSessionService.getSessionByCode(input);
-      if (!session) {
-        setResult({
-          success: false,
-          is_punctual: false,
-          xp_earned: 0,
-          message: 'Código inválido o la sesión no está activa. Verifica con tu docente.',
-        });
-        setManualToken('');
-        return;
-      }
-      await handleScan(session.qr_token);
-    } else {
-      // Token raw (compatibilidad hacia atrás)
-      await handleScan(input);
+    if (!userProfile?.id) {
+      setResult({
+        success: false,
+        is_punctual: false,
+        xp_earned: 0,
+        message: 'No se pudo identificar tu usuario. Cierra sesión e ingresa nuevamente.'
+      });
+      return;
     }
-    setManualToken('');
+
+    try {
+      if (/^\d{6}$/.test(input)) {
+        const session = await ClassSessionService.getSessionByCode(input, userProfile.id);
+        if (!session) {
+          setResult({
+            success: false,
+            is_punctual: false,
+            xp_earned: 0,
+            message: 'Código inválido o la sesión no está activa. Verifica con tu docente.'
+          });
+          return;
+        }
+        await handleScan(session.qr_token);
+      } else {
+        // Token raw (compatibilidad hacia atrás)
+        await handleScan(input);
+      }
+    } catch (error: unknown) {
+      const message = error instanceof Error
+        ? error.message
+        : 'No se pudo validar el código de asistencia.';
+      setResult({
+        success: false,
+        is_punctual: false,
+        xp_earned: 0,
+        message
+      });
+    } finally {
+      setManualToken('');
+    }
   };
 
   return (
@@ -303,7 +304,7 @@ export const QRScanner: React.FC = () => {
             <div>
               <div className="relative bg-black rounded-lg overflow-hidden mb-4">
                 <video
-                  id="video"
+                  ref={videoRef}
                   className="w-full h-96 object-cover"
                   autoPlay
                   playsInline

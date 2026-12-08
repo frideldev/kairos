@@ -6,12 +6,13 @@ import type { StreakData } from '../../types/user.types';
 
 interface Props {
   userId: string;
+  courseId: string;
   streak: StreakData;
   userXP: number;
   onUpdated: () => void;
 }
 
-const ShieldPanel: React.FC<Props> = ({ userId, streak, userXP, onUpdated }) => {
+const ShieldPanel: React.FC<Props> = ({ userId, courseId, streak, userXP, onUpdated }) => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -24,8 +25,8 @@ const ShieldPanel: React.FC<Props> = ({ userId, streak, userXP, onUpdated }) => 
     setMessage('');
     const res =
       action === 'buy'
-        ? await StreakService.buyShield(userId)
-        : await StreakService.activateShield(userId);
+        ? await StreakService.buyShield(userId, courseId)
+        : await StreakService.activateShield(userId, courseId);
     setMessage(res.message);
     if (res.success) onUpdated();
     setLoading(false);

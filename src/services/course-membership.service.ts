@@ -1,5 +1,6 @@
 import {
   collection,
+  collectionGroup,
   doc,
   getDoc,
   getDocs,
@@ -26,6 +27,18 @@ export const courseMembershipService = {
   async getActiveForUser(userId: string): Promise<Enrollment[]> {
     const snapshot = await getDocs(query(
       membershipCollection(userId),
+      where('is_active', '==', true)
+    ));
+    return snapshot.docs.map(enrollment => ({
+      ...enrollment.data(),
+      id: enrollment.id
+    } as Enrollment));
+  },
+
+  async getActiveForCourse(courseId: string): Promise<Enrollment[]> {
+    const snapshot = await getDocs(query(
+      collectionGroup(db, 'courses'),
+      where('course_id', '==', courseId),
       where('is_active', '==', true)
     ));
     return snapshot.docs.map(enrollment => ({

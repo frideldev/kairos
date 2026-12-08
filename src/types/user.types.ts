@@ -22,6 +22,7 @@ export interface StreakData {
   last_streak_date: string;        // "YYYY-MM-DD" — último día que sumó a racha
 
   streak_shield_count: number;     // escudos disponibles (máx 3)
+  shield_purchases_total?: number;
   shield_active_until?: string;    // ISO date — si hay un escudo activo ahora
   shield_used_dates: string[];     // historial de fechas en que se usó escudo
 
@@ -41,6 +42,7 @@ export interface User {
   role: UserRole;
   world_id: string | null;
   xp_total?: number;
+  last_course_xp_event_id?: string;
   syndicate_id?: string | null;
   is_active: boolean;
   
@@ -48,9 +50,6 @@ export interface User {
   guardian_type?: GuardianType;         // mascota elegida
   guardian_nickname?: string;           // nombre personalizado del guardián
   guardian_type_changed_at?: string;    // ISO date — solo se permite 1 cambio
-
-  // Racha diaria
-  streak_data?: StreakData;
 
   // Verificación de docentes
   verification_status?: VerificationStatus;
@@ -97,8 +96,6 @@ export interface UpdateUserData {
   guardian_type?: GuardianType;
   guardian_nickname?: string;
   guardian_type_changed_at?: string;
-  // Racha
-  streak_data?: StreakData;
 }
 
 export interface UserProfile extends User {

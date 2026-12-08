@@ -9,6 +9,9 @@ echo "🔐 Kairos - Despliegue de Reglas de Seguridad de Firestore"
 echo "=========================================================="
 echo ""
 
+# Regenerar firestore.rules (compacto) desde firestore.rules.src
+node scripts/build-firestore-rules.mjs
+
 # Verificar que existe el archivo de reglas
 if [ ! -f "firestore.rules" ]; then
     echo "❌ Error: No se encuentra el archivo firestore.rules"

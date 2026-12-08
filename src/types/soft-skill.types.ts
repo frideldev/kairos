@@ -25,10 +25,11 @@ export interface SoftSkillXP {
   student_id: string;
   course_id: string;
   world_id: string;
-  skill_type: BadgeType; // Cambiado para incluir proactividad
+  skill_type: string;
   
   // XP acumulado
   total_xp: number;
+  last_attendance_adjustment_id?: string;
   
   // Estadísticas específicas
   metadata: {
@@ -74,17 +75,23 @@ export interface SoftSkillLog {
   student_id: string;
   course_id: string;
   world_id: string;
-  skill_type: BadgeType; // Cambiado para incluir proactividad
+  skill_type: string;
+  skill_name_snapshot?: string;
   
   // Información del otorgamiento
   xp_earned: number;
   granted_by: string; // user_id del docente (o 'system' para automático)
   granted_at: Timestamp;
+  xp_record_id?: string;
   
   // Contexto específico
   context: {
     // Para puntualidad (automático)
     session_id?: string;
+    attendance_id?: string;
+    progress_id?: string;
+    daily_mission_completion_id?: string;
+    attendance_adjustment_id?: string;
     is_punctual?: boolean;
     scanned_at?: Timestamp;
     
@@ -226,4 +233,14 @@ export interface GrantManualXPData {
   task_id?: string;
   comment?: string;
   recognition_reason?: string;
+}
+
+export interface GrantConfiguredValueXPData {
+  student_id: string;
+  course_id: string;
+  value_id: string;
+  xp_amount: number;
+  granted_by: string;
+  recognition_reason: string;
+  comment?: string;
 }

@@ -1,18 +1,27 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Clock, QrCode, Users, StopCircle, RefreshCw, ChevronLeft, CalendarRange, PlayCircle, Pencil, Trash2 } from 'lucide-react';
+import { Clock, QrCode, Users, StopCircle, RefreshCw, ChevronLeft, CalendarRange, PlayCircle, Pencil, Trash2, CheckCircle2, XCircle } from 'lucide-react';
 import { Timestamp } from 'firebase/firestore';
 import { useAuth } from '../../hooks/useAuth';
 import { ClassSessionService } from '../../services/class-session.service';
 import { AttendanceService } from '../../services/attendance.service';
 import { enrollmentService } from '../../services/enrollment.service';
 import { stageService } from '../../services/stage.service';
-import type { ClassSession, AttendanceWithStudent } from '../../types/class-session.types';
+import type {
+  AttendanceAdjustmentAction,
+  AttendanceWithStudent,
+  ClassSession
+} from '../../types/class-session.types';
 import type { StageWithMissions } from '../../types/stage.types';
 
 interface SessionWithAttendances {
   session: ClassSession;
   attendances: AttendanceWithStudent[];
+}
+
+interface AttendanceAdjustmentTarget {
+  attendance: AttendanceWithStudent;
+  action: AttendanceAdjustmentAction;
 }
 
 export const SessionManagement: React.FC = () => {
@@ -23,10 +32,14 @@ export const SessionManagement: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedSession, setSelectedSession] = useState<SessionWithAttendances | null>(null);
+  const [attendanceAdjustment, setAttendanceAdjustment] = useState<AttendanceAdjustmentTarget | null>(null);
+  const [attendanceAdjustmentReason, setAttendanceAdjustmentReason] = useState('');
+  const [attendanceAdjustmentError, setAttendanceAdjustmentError] = useState('');
+  const [attendanceNotice, setAttendanceNotice] = useState('');
+  const [savingAttendanceAdjustment, setSavingAttendanceAdjustment] = useState(false);
   const [qrCodeImage, setQrCodeImage] = useState<string>('');
   const [showQRModal, setShowQRModal] = useState(false);
   const [regeneratedQR, setRegeneratedQR] = useState<string>('');
-  const [_debugInfo, setDebugInfo] = useState<any>(null);
   const [createdSession, setCreatedSession] = useState<ClassSession | null>(null); // track session after creation
 
   // Edit / Delete
@@ -124,21 +137,7 @@ export const SessionManagement: React.FC = () => {
     sessions.forEach(scheduleAutoEnd);
   }, [sessions, scheduleAutoEnd]);
 
-  // Cargar número de estudiantes inscritos cuando se abre el modal
-  useEffect(() => {
-    if (showCreateModal && courseId) {
-      loadEnrolledStudentsCount();
-      
-      // Inicializar con fecha de mañana y hora 8:00 AM por defecto
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      const dateStr = tomorrow.toISOString().split('T')[0];
-      setSessionDate(dateStr);
-      setSessionTime('08:00');
-    }
-  }, [showCreateModal, courseId]);
-
-  const loadEnrolledStudentsCount = async () => {
+  const loadEnrolledStudentsCount = useCallback(async () => {
     if (!courseId) return;
     
     try {
@@ -151,7 +150,21 @@ export const SessionManagement: React.FC = () => {
     } finally {
       setLoadingStudentCount(false);
     }
-  };
+  }, [courseId]);
+
+  // Cargar número de estudiantes inscritos cuando se abre el modal
+  useEffect(() => {
+    if (showCreateModal && courseId) {
+      void loadEnrolledStudentsCount();
+
+      // Inicializar con fecha de mañana y hora 8:00 AM por defecto
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const dateStr = tomorrow.toISOString().split('T')[0];
+      setSessionDate(dateStr);
+      setSessionTime('08:00');
+    }
+  }, [showCreateModal, courseId, loadEnrolledStudentsCount]);
 
   const handleCreateSession = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,20 +184,6 @@ export const SessionManagement: React.FC = () => {
       // Crear fecha explícitamente en zona horaria local
       const scheduledStart = new Date(year, month - 1, day, hours, minutes, 0, 0);
       const punctualityDeadline = new Date(scheduledStart.getTime() + qrValidDuration * 60000);
-      
-      // Debug: Verificar cálculo
-      const debugData = {
-        input: { sessionDate, sessionTime, qrValidDuration },
-        scheduledStartISO: scheduledStart.toISOString(),
-        scheduledStartLocal: scheduledStart.toLocaleString('es-BO'),
-        scheduledStartMillis: scheduledStart.getTime(),
-        punctualityDeadlineISO: punctualityDeadline.toISOString(),
-        punctualityDeadlineLocal: punctualityDeadline.toLocaleString('es-BO'),
-        punctualityDeadlineMillis: punctualityDeadline.getTime(),
-        diferenciasMinutos: qrValidDuration,
-        zonaHoraria: Intl.DateTimeFormat().resolvedOptions().timeZone
-      };
-      setDebugInfo(debugData);
       
       const { session, qr_code } = await ClassSessionService.createSession(
         courseId!,
@@ -244,11 +243,65 @@ export const SessionManagement: React.FC = () => {
 
   const handleViewAttendances = async (session: ClassSession) => {
     try {
+      setAttendanceNotice('');
       const attendances = await AttendanceService.getAttendancesWithStudentInfo(session.id);
       setSelectedSession({ session, attendances });
     } catch (error) {
       console.error('Error loading attendances:', error);
       alert('Error al cargar las asistencias');
+    }
+  };
+
+  const handleAttendanceAdjustment = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedSession || !attendanceAdjustment || !userProfile?.id) return;
+
+    try {
+      setSavingAttendanceAdjustment(true);
+      setAttendanceAdjustmentError('');
+      setAttendanceNotice('');
+      const target = attendanceAdjustment;
+      await AttendanceService.adjustAttendance(
+        target.attendance.id,
+        target.action,
+        userProfile.id,
+        attendanceAdjustmentReason
+      );
+      setSelectedSession(current => current ? {
+        ...current,
+        attendances: current.attendances.map(attendance =>
+          attendance.id === target.attendance.id
+            ? {
+                ...attendance,
+                status: target.action === 'void' ? 'voided' : 'active',
+                is_punctual: target.action === 'void' ? attendance.is_punctual : true,
+                xp_earned: target.action === 'void' ? 0 : 5,
+                last_adjustment_reason: attendanceAdjustmentReason.trim(),
+                last_adjusted_by: userProfile.id
+              }
+            : attendance
+        )
+      } : current);
+      setAttendanceAdjustment(null);
+      setAttendanceAdjustmentReason('');
+      try {
+        const attendances = await AttendanceService.getAttendancesWithStudentInfo(
+          selectedSession.session.id
+        );
+        setSelectedSession(current => current
+          ? { ...current, attendances }
+          : current);
+      } catch (refreshError) {
+        console.error('Error actualizando la lista tras el ajuste:', refreshError);
+        setAttendanceNotice('El ajuste se guardó, pero no se pudo actualizar la lista. Vuelve a abrir las asistencias.');
+      }
+    } catch (error) {
+      console.error('Error ajustando asistencia:', error);
+      setAttendanceAdjustmentError(
+        error instanceof Error ? error.message : 'No se pudo guardar el ajuste de asistencia'
+      );
+    } finally {
+      setSavingAttendanceAdjustment(false);
     }
   };
 
@@ -324,6 +377,118 @@ export const SessionManagement: React.FC = () => {
         return <span className="px-2 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">Programada</span>;
     }
   };
+
+  const selectedSessionStatus = selectedSession
+    ? sessions.find(session => session.id === selectedSession.session.id)?.status ??
+      selectedSession.session.status
+    : undefined;
+
+  const renderAttendanceRow = (attendance: AttendanceWithStudent, isVoided = false) => (
+    <div
+      key={attendance.id}
+      className={`flex flex-wrap items-center justify-between gap-4 p-4 rounded-lg transition ${
+        isVoided ? 'bg-gray-100 opacity-75' : 'bg-gray-50 hover:bg-gray-100'
+      }`}
+    >
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center text-white font-bold">
+          {attendance.student_avatar ? (
+            <img
+              src={attendance.student_avatar}
+              alt={attendance.student_name}
+              className="w-10 h-10 rounded-full object-cover"
+            />
+          ) : (
+            attendance.student_name.charAt(0).toUpperCase()
+          )}
+        </div>
+        <div>
+          <p className="font-semibold text-gray-900">{attendance.student_name}</p>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+            <span>📧 {attendance.student_email || 'Sin email'}</span>
+            <span>•</span>
+            <span>🕐 {new Date(attendance.scanned_at.toDate()).toLocaleTimeString('es-BO', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit'
+            })}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+        {isVoided ? (
+          <div className="max-w-sm text-right">
+            <span className="inline-flex items-center gap-1 text-sm font-semibold text-gray-600">
+              <XCircle className="w-4 h-4" /> Anulada
+            </span>
+            {attendance.last_adjustment_reason && (
+              <p className="mt-1 text-xs text-gray-500">
+                Motivo: {attendance.last_adjustment_reason}
+              </p>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="text-right">
+              {attendance.is_punctual ? (
+                <div className="flex flex-col items-end">
+                  <span className="text-green-600 font-bold text-lg">
+                    +{attendance.xp_earned} XP
+                  </span>
+                  <span className="text-xs text-green-600 bg-green-50 px-2 py-1 rounded">
+                    ✓ Puntual
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-col items-end">
+                  <span className="text-yellow-600 font-bold text-lg">0 XP</span>
+                  <span className="text-xs text-yellow-600 bg-yellow-50 px-2 py-1 rounded">
+                    ⏰ Tarde
+                  </span>
+                </div>
+              )}
+            </div>
+            {attendance.last_adjustment_reason && (
+              <p className="max-w-sm text-right text-xs text-gray-500">
+                Último ajuste: {attendance.last_adjustment_reason}
+              </p>
+            )}
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAttendanceAdjustment({ attendance, action: 'void' });
+                  setAttendanceAdjustmentReason('');
+                  setAttendanceAdjustmentError('');
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                {selectedSessionStatus === 'active'
+                  ? 'Anular y permitir reescaneo'
+                  : 'Anular asistencia'}
+              </button>
+              {(!attendance.is_punctual || attendance.xp_earned < 5) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttendanceAdjustment({ attendance, action: 'correct_punctuality' });
+                    setAttendanceAdjustmentReason('');
+                    setAttendanceAdjustmentError('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-emerald-200 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Corregir a puntual (+{Math.max(0, 5 - attendance.xp_earned)} XP)
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
 
   if (loading) {
     return (
@@ -982,71 +1147,40 @@ export const SessionManagement: React.FC = () => {
             <h2 className="text-2xl font-bold mb-4">
               Asistencias: {selectedSession.session.title}
             </h2>
+            {attendanceNotice && (
+              <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800" role="status">
+                {attendanceNotice}
+              </p>
+            )}
             
             <div className="space-y-2">
-              {selectedSession.attendances.map((attendance) => (
-                <div
-                  key={attendance.id}
-                  className="flex items-center justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition"
-                >
-                  <div className="flex items-center gap-3">
-                    {/* Avatar */}
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center text-white font-bold">
-                      {attendance.student_avatar ? (
-                        <img 
-                          src={attendance.student_avatar} 
-                          alt={attendance.student_name}
-                          className="w-10 h-10 rounded-full object-cover"
-                        />
-                      ) : (
-                        attendance.student_name.charAt(0).toUpperCase()
-                      )}
-                    </div>
-                    
-                    {/* Info del estudiante */}
-                    <div>
-                      <p className="font-semibold text-gray-900">{attendance.student_name}</p>
-                      <div className="flex items-center gap-2 text-sm text-gray-600">
-                        <span>📧 {attendance.student_email || 'Sin email'}</span>
-                        <span>•</span>
-                        <span>🕐 {new Date(attendance.scanned_at.toDate()).toLocaleTimeString('es-BO', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          second: '2-digit'
-                        })}</span>
-                      </div>
-                    </div>
-                  </div>
-                  
-                  {/* Status */}
-                  <div className="text-right">
-                    {attendance.is_punctual ? (
-                      <div className="flex flex-col items-end">
-                        <span className="text-green-600 font-bold text-lg">
-                          +{attendance.xp_earned} XP
-                        </span>
-                        <span className="text-xs text-green-600 bg-green-50 px-2 py-1 rounded">
-                          ✓ Puntual
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-end">
-                        <span className="text-yellow-600 font-bold text-lg">
-                          0 XP
-                        </span>
-                        <span className="text-xs text-yellow-600 bg-yellow-50 px-2 py-1 rounded">
-                          ⏰ Tarde
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
+              {selectedSession.attendances
+                .filter(attendance => attendance.status !== 'voided')
+                .map(attendance => renderAttendanceRow(attendance))}
 
-              {selectedSession.attendances.length === 0 && (
+              {selectedSession.attendances.filter(
+                attendance => attendance.status !== 'voided'
+              ).length === 0 && (
                 <p className="text-center text-gray-500 py-8">
-                  Aún no hay asistencias registradas
+                  No hay asistencias activas registradas
                 </p>
+              )}
+
+              {selectedSession.attendances.some(
+                attendance => attendance.status === 'voided'
+              ) && (
+                <details className="mt-4 rounded-lg border border-gray-200 bg-white p-3">
+                  <summary className="cursor-pointer font-semibold text-gray-700">
+                    Registros anulados ({selectedSession.attendances.filter(
+                      attendance => attendance.status === 'voided'
+                    ).length})
+                  </summary>
+                  <div className="mt-3 space-y-2">
+                    {selectedSession.attendances
+                      .filter(attendance => attendance.status === 'voided')
+                      .map(attendance => renderAttendanceRow(attendance, true))}
+                  </div>
+                </details>
               )}
             </div>
 
@@ -1057,6 +1191,75 @@ export const SessionManagement: React.FC = () => {
               Cerrar
             </button>
           </div>
+        </div>
+      )}
+
+      {attendanceAdjustment && selectedSession && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
+          <form
+            onSubmit={handleAttendanceAdjustment}
+            className="w-full max-w-lg rounded-xl bg-white p-6 shadow-2xl"
+          >
+            <h2 className="text-xl font-bold text-gray-900">
+              {attendanceAdjustment.action === 'void'
+                ? 'Anular registro de asistencia'
+                : 'Corregir puntualidad'}
+            </h2>
+            <p className="mt-2 text-sm text-gray-600">
+              {attendanceAdjustment.action === 'void'
+                ? selectedSessionStatus === 'active'
+                  ? `Se retirará a ${attendanceAdjustment.attendance.student_name} de la asistencia y los contadores. Podrá volver a escanear mientras esta sesión siga activa.`
+                  : `Se retirará a ${attendanceAdjustment.attendance.student_name} de la asistencia y los contadores. La sesión ya no admite nuevos escaneos.`
+                : `Se conservará la hora del registro y se acreditarán los 5 XP de puntualidad a ${attendanceAdjustment.attendance.student_name}.`}
+            </p>
+            <label className="mt-5 block text-sm font-medium text-gray-700" htmlFor="attendance-adjustment-reason">
+              Motivo (obligatorio)
+            </label>
+            <textarea
+              id="attendance-adjustment-reason"
+              value={attendanceAdjustmentReason}
+              onChange={event => setAttendanceAdjustmentReason(event.target.value)}
+              minLength={3}
+              maxLength={500}
+              required
+              rows={3}
+              className="mt-1 w-full rounded-lg border border-gray-300 p-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+              placeholder="Ej.: El estudiante no estaba en clase / no se acreditó la puntualidad"
+            />
+            <p className="mt-1 text-right text-xs text-gray-400">
+              {attendanceAdjustmentReason.length}/500
+            </p>
+            {attendanceAdjustmentError && (
+              <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">
+                {attendanceAdjustmentError}
+              </p>
+            )}
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setAttendanceAdjustment(null)}
+                disabled={savingAttendanceAdjustment}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingAttendanceAdjustment || attendanceAdjustmentReason.trim().length < 3}
+                className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 ${
+                  attendanceAdjustment.action === 'void'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {savingAttendanceAdjustment
+                  ? 'Guardando…'
+                  : attendanceAdjustment.action === 'void'
+                    ? 'Confirmar anulación'
+                    : 'Confirmar corrección'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

@@ -54,6 +54,7 @@ export const WorldProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useWorld = () => {
   const context = useContext(WorldContext);
   if (context === undefined) {

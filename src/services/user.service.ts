@@ -8,7 +8,6 @@ import {
   where,
   limit,
   QueryConstraint,
-  increment,
   runTransaction,
   writeBatch
 } from 'firebase/firestore';
@@ -150,12 +149,21 @@ export const userService = {
         nextMembershipRef.path !== previousMembershipRef?.path
           ? await transaction.get(nextMembershipRef)
           : previousMembershipSnapshot;
+      const nextIsActive = data.is_active ?? currentUser.is_active;
+      const nextMembershipData = nextMembershipSnapshot?.data();
+      const nextMembershipIsCurrent =
+        nextMembershipSnapshot?.exists() &&
+        nextMembershipData?.user_id === id &&
+        nextMembershipData.world_id === nextWorldId &&
+        nextMembershipData.role === nextRole &&
+        nextMembershipData.is_active === nextIsActive;
 
       transaction.update(userRef, updateData);
 
       if (
         previousMembershipRef &&
         previousMembershipSnapshot?.exists() &&
+        previousMembershipSnapshot.data().is_active !== false &&
         previousMembershipRef.path !== nextMembershipRef?.path
       ) {
         transaction.update(previousMembershipRef, {
@@ -164,12 +172,12 @@ export const userService = {
         });
       }
 
-      if (nextMembershipRef) {
+      if (nextMembershipRef && !nextMembershipIsCurrent) {
         const membershipData: Record<string, unknown> = {
           user_id: id,
           world_id: nextWorldId,
           role: nextRole,
-          is_active: data.is_active ?? currentUser.is_active,
+          is_active: nextIsActive,
           updated_at: serverTimestamp()
         };
 
@@ -180,22 +188,6 @@ export const userService = {
         transaction.set(nextMembershipRef, membershipData, { merge: true });
       }
     });
-  },
-
-  async incrementXP(userId: string, xpAmount: number): Promise<void> {
-    const docRef = doc(usersCollection, userId);
-    await updateDoc(docRef, {
-      xp_total: increment(xpAmount),
-      updated_at: serverTimestamp()
-    });
-  },
-
-  async joinSyndicate(userId: string, syndicateId: string): Promise<void> {
-    await this.update(userId, { syndicate_id: syndicateId });
-  },
-
-  async leaveSyndicate(userId: string): Promise<void> {
-    await this.update(userId, { syndicate_id: null });
   },
 
   // Soft delete

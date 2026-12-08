@@ -11,18 +11,20 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
+const EMPTY_CONSTRAINTS: QueryConstraint[] = [];
+
 export function useFirestore<T extends DocumentData>(
   collectionName: string,
-  constraints: QueryConstraint[] = []
+  constraints: QueryConstraint[] = EMPTY_CONSTRAINTS
 ) {
-  const [data, setData] = useState<T[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
+  const [snapshotState, setSnapshotState] = useState<{
+    queryKey: string;
+    data: T[];
+    error: Error | null;
+  } | null>(null);
+  const queryKey = JSON.stringify([collectionName, constraints]);
 
   useEffect(() => {
-    setLoading(true);
-    setError(null);
-
     const collectionRef = collection(db, collectionName);
     const q = query(collectionRef, ...constraints);
 
@@ -33,18 +35,24 @@ export function useFirestore<T extends DocumentData>(
           id: doc.id,
           ...doc.data()
         })) as unknown as T[];
-        setData(documents);
-        setLoading(false);
+        setSnapshotState({ queryKey, data: documents, error: null });
       },
       (err) => {
         console.error(`Error in useFirestore for ${collectionName}:`, err);
-        setError(err);
-        setLoading(false);
+        setSnapshotState(previous => ({
+          queryKey,
+          data: previous?.queryKey === queryKey ? previous.data : [],
+          error: err
+        }));
       }
     );
 
     return () => unsubscribe();
-  }, [collectionName, JSON.stringify(constraints)]);
+  }, [collectionName, constraints, queryKey]);
 
-  return { data, loading, error };
+  return {
+    data: snapshotState?.data ?? [],
+    loading: snapshotState?.queryKey !== queryKey,
+    error: snapshotState?.queryKey === queryKey ? snapshotState.error : null
+  };
 }

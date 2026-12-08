@@ -12,13 +12,17 @@ import {
   QrCode,
   Lightbulb,
   Award,
-  BookOpen
+  BookOpen,
+  Gamepad2,
+  Tv
 } from 'lucide-react';
 import { courseService } from '../../services/course.service';
 import { missionService } from '../../services/mission.service';
 import { BadgesPanel } from '../../components/BadgesPanel';
 import { StagesList } from './StagesList';
 import { auth } from '../../config/firebase';
+import { enrollmentService } from '../../services/enrollment.service';
+import { syndicateService } from '../../services/syndicate.service';
 import type { Course } from '../../types/course.types';
 import type { Mission } from '../../types/mission.types';
 import { isCourseModuleEnabled } from '../../constants/courseModules';
@@ -28,6 +32,8 @@ export default function CursoDetail() {
   const navigate = useNavigate();
   const [course, setCourse] = useState<Course | null>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
+  const [studentCount, setStudentCount] = useState(0);
+  const [teamCount, setTeamCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'overview' | 'missions' | 'stages' | 'students' | 'insignias'>('overview');
 
@@ -44,9 +50,22 @@ export default function CursoDetail() {
         courseService.getById(courseId),
         missionService.getByCourseId(courseId)
       ]);
-      
+
       setCourse(courseData);
       setMissions(missionsData);
+      if (courseData) {
+        const [enrolledStudents, teams] = await Promise.all([
+          enrollmentService.countStudentsInCourse(courseId),
+          isCourseModuleEnabled(courseData.modules, 'teams')
+            ? syndicateService.getByCourseId(courseId)
+            : Promise.resolve([])
+        ]);
+        setStudentCount(enrolledStudents);
+        setTeamCount(teams.length);
+      } else {
+        setStudentCount(0);
+        setTeamCount(0);
+      }
     } catch (error) {
       console.error('Error loading course data:', error);
     } finally {
@@ -141,7 +160,7 @@ export default function CursoDetail() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-gray-600 mb-1">Estudiantes</p>
-              <p className="text-3xl font-bold text-gray-900">0</p>
+              <p className="text-3xl font-bold text-gray-900">{studentCount}</p>
             </div>
             <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
               <Users className="w-6 h-6 text-purple-600" />
@@ -164,8 +183,8 @@ export default function CursoDetail() {
         {isCourseModuleEnabled(course.modules, 'teams') && <div className="bg-white rounded-lg shadow p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600 mb-1">Sindicatos</p>
-              <p className="text-3xl font-bold text-gray-900">0</p>
+              <p className="text-sm text-gray-600 mb-1">Teams</p>
+              <p className="text-3xl font-bold text-gray-900">{teamCount}</p>
             </div>
             <div className="w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center">
               <Users className="w-6 h-6 text-orange-600" />
@@ -227,7 +246,7 @@ export default function CursoDetail() {
                 : 'border-transparent text-gray-600 hover:text-gray-900'
             }`}
           >
-            <span className="font-medium">Estudiantes (0)</span>
+            <span className="font-medium">Estudiantes ({studentCount})</span>
           </button>
           <button
             onClick={() => setActiveTab('insignias')}
@@ -258,6 +277,15 @@ export default function CursoDetail() {
                 <p className="text-sm text-primary-100">Nueva aventura</p>
               </button>
               
+              <button
+                onClick={() => navigate(`/docente/cursos/${id}/panel-tv`)}
+                className="p-4 bg-linear-to-br from-secondary-500 to-secondary-700 text-white rounded-lg hover:shadow-lg transition-shadow text-left"
+              >
+                <Tv className="w-6 h-6 mb-2" />
+                <h3 className="font-semibold mb-1">Panel TV</h3>
+                <p className="text-sm text-secondary-100">Proyecta la clase en vivo</p>
+              </button>
+
               {isCourseModuleEnabled(course.modules, 'qrAttendance') && <button
                 onClick={() => navigate(`/docente/cursos/${id}/sesiones`)}
                 className="p-4 bg-linear-to-br from-green-500 to-green-600 text-white rounded-lg hover:shadow-lg transition-shadow text-left"
@@ -274,6 +302,15 @@ export default function CursoDetail() {
                 <Lightbulb className="w-6 h-6 mb-2" />
                 <h3 className="font-semibold mb-1">Soft Skills</h3>
                 <p className="text-sm text-purple-100">XP Manual</p>
+              </button>}
+
+              {isCourseModuleEnabled(course.modules, 'gaming') && <button
+                onClick={() => navigate(`/docente/cursos/${id}/gaming`)}
+                className="p-4 bg-linear-to-br from-indigo-500 to-indigo-600 text-white rounded-lg hover:shadow-lg transition-shadow text-left"
+              >
+                <Gamepad2 className="w-6 h-6 mb-2" />
+                <h3 className="font-semibold mb-1">Kairos Gaming</h3>
+                <p className="text-sm text-indigo-100">Plugins e instancias</p>
               </button>}
               
               <button
@@ -302,6 +339,15 @@ export default function CursoDetail() {
                 <h3 className="font-semibold mb-1">Gestionar Estudiantes</h3>
                 <p className="text-sm text-purple-100">Inscribir o remover</p>
               </button>
+
+              {isCourseModuleEnabled(course.modules, 'teams') && <button
+                onClick={() => navigate(`/docente/cursos/${id}/syndicates`)}
+                className="p-4 bg-linear-to-br from-orange-500 to-orange-600 text-white rounded-lg hover:shadow-lg transition-shadow text-left"
+              >
+                <Users className="w-6 h-6 mb-2" />
+                <h3 className="font-semibold mb-1">Gestionar Teams</h3>
+                <p className="text-sm text-orange-100">Administrar equipos del curso</p>
+              </button>}
 
               <button
                 onClick={() => navigate(`/docente/cursos/${id}/bitacora`)}
@@ -424,6 +470,8 @@ export default function CursoDetail() {
           courseId={course.id}
           worldId={course.world_id}
           currentUserId={auth.currentUser.uid}
+          softSkillsEnabled={isCourseModuleEnabled(course.modules, 'softSkills')}
+          rankingValueId={course.ranking_value_id ?? ''}
         />
       )}
     </div>

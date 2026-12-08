@@ -4,6 +4,8 @@ export interface Mission {
   id: string;
   world_id: string;
   course_id: string;
+  audience_type?: MissionAudience;
+  audience_ready?: boolean;
   stage_id?: string | null;    // Etapa a la que pertenece (null = sin etapa / legacy)
   title: string;
   description?: string;
@@ -16,11 +18,16 @@ export interface Mission {
   is_active: boolean;
   created_at: Timestamp;
   updated_at: Timestamp;
+  student_can_submit?: boolean;
 }
+
+export type MissionAudience = 'course' | 'selected';
 
 export interface CreateMission {
   world_id: string;
   course_id: string;
+  audience_type?: MissionAudience;
+  assigned_student_ids?: string[];
   stage_id?: string | null;
   title: string;
   description?: string;
@@ -34,6 +41,8 @@ export interface CreateMission {
 }
 
 export interface UpdateMission {
+  audience_type?: MissionAudience;
+  assigned_student_ids?: string[];
   stage_id?: string | null;
   title?: string;
   description?: string;

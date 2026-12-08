@@ -1,8 +1,9 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Flame, BookOpen, CheckCircle, ChevronRight } from 'lucide-react';
 import { AuthContext } from '../../contexts/AuthContext';
 import { DailyMissionService } from '../../services/daily-mission.service';
+import { StreakService } from '../../services/streak.service';
 import StreakHeatmap from './StreakHeatmap';
 import type { DailyMission, DailyMissionCompletion } from '../../types/daily-mission.types';
 
@@ -13,35 +14,54 @@ interface Props {
 const BitacoraWidget: React.FC<Props> = ({ courseId }) => {
   const authContext = useContext(AuthContext);
   const navigate = useNavigate();
-  const userProfile = authContext?.userProfile;
   const currentUser = authContext?.user;
+  const currentUserId = currentUser?.uid;
 
   const [todayMissions, setTodayMissions] = useState<DailyMission[]>([]);
   const [completions, setCompletions] = useState<DailyMissionCompletion[]>([]);
   const [loading, setLoading] = useState(false);
+  const [streak, setStreak] = useState<Awaited<ReturnType<typeof StreakService.getStreakData>> | null>(null);
 
-  const streak = userProfile?.streak_data;
-
-  useEffect(() => {
-    if (courseId && currentUser) loadMissions();
-  }, [courseId, currentUser?.uid]);
-
-  const loadMissions = async () => {
-    if (!courseId || !currentUser) return;
+  const loadMissions = useCallback(async () => {
+    if (!courseId || !currentUserId) return;
     try {
       setLoading(true);
       const [missions, comps] = await Promise.all([
         DailyMissionService.getTodayMissions(courseId),
-        DailyMissionService.getCompletionsByUser(currentUser.uid, courseId)
+        DailyMissionService.getCompletionsByUser(currentUserId, courseId)
       ]);
       setTodayMissions(missions);
       setCompletions(comps);
     } catch {
-      // silencioso — widget no crítico
+      // Widget no crítico.
     } finally {
       setLoading(false);
     }
-  };
+  }, [courseId, currentUserId]);
+
+  useEffect(() => {
+    void loadMissions();
+  }, [loadMissions]);
+
+  useEffect(() => {
+    let active = true;
+    if (!courseId || !currentUserId) {
+      setStreak(null);
+      return;
+    }
+
+    void StreakService.getStreakData(currentUserId, courseId)
+      .then(data => {
+        if (active) setStreak(data);
+      })
+      .catch(error => {
+        console.error('Error loading course streak:', error);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [courseId, currentUserId]);
 
   const completedCount = todayMissions.filter(m =>
     completions.some(c => c.daily_mission_id === m.id && c.approval_status !== 'rejected')

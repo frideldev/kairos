@@ -3,7 +3,7 @@
  */
 export const PROJECT_INFO = {
   name: 'Kairos',
-  currentVersion: '3.3.0',
+  currentVersion: '4.1.1',
   developer: 'Fridel Baldiviezo',
   year: 2026,
   description: 'Plataforma Gamificada de Evaluacion del Ser'
@@ -38,6 +38,118 @@ export interface Version {
  * Las versiones más recientes aparecen primero
  */
 export const VERSION_HISTORY: Version[] = [
+  {
+    version: '4.1.1',
+    date: '16 de Noviembre, 2026',
+    title: 'Bug en Invitacion de Matriculacion',
+    changes: [
+      {
+        category: 'fix',
+        description: 'Corrección de bug en Invitación de Matriculación: se solucionó un error que impedía a los docentes enviar invitaciones a estudiantes para matricularse en cursos'
+      }
+    ]
+  },
+  {
+    version: '4.1.0',
+    date: '10 de Noviembre, 2026',
+    title: 'Importador de CSV para Asertiva, Bug en Misiones',
+    changes: [
+      {
+        category: 'feature',
+        description: 'Importador de CSV para Asertiva: permite a docentes subir archivos CSV con respuestas de estudiantes y asignarles XP automáticamente'
+      },
+      {
+        category: 'fix',
+        description: 'Corrección de bug en Misiones: se solucionó un error que impedía la correcta visualización de misiones en el dashboard del estudiante'
+      }
+    ]
+  },
+  {
+    version: '4.0.0',
+    date: '31 de Octubre, 2026',
+    title: 'Teams por curso, Kairos Gaming y XP atribuible',
+    changes: [
+      {
+        category: 'feature',
+        description: 'Los estudiantes pueden pertenecer a Teams distintos en cada curso; docentes gestionan solicitudes, integrantes y cupos, y los rankings muestran los resultados del curso correspondiente'
+      },
+      {
+        category: 'feature',
+        description: 'Kairos Gaming incorpora un catálogo controlado de plugins, configuración por curso e instancias con historial auditable de cambios y transiciones'
+      },
+      {
+        category: 'feature',
+        description: 'Auditoría Competitiva permite entregas, revisiones, objeciones y resoluciones docentes, con recompensas fijas de XP registradas una sola vez'
+      },
+      {
+        category: 'improvement',
+        description: 'El XP personal atribuible a cada curso se registra en un ledger inmutable; los rankings de curso ya no usan el saldo global como sustituto'
+      },
+      {
+        category: 'fix',
+        description: 'Las recompensas personales y de Team se aplican de forma idempotente y las reglas de Firestore restringen quién puede registrar puntuaciones y membresías'
+      },
+      {
+        category: 'improvement',
+        description: 'Misiones y tareas admiten audiencias por curso o estudiantes seleccionados, conservando el curso de origen y las publicaciones en curso durante la transición'
+      },
+      {
+        category: 'improvement',
+        description: 'Se preparan migraciones paginadas, simulables y verificables para membresías, audiencias y XP histórico, con controles explícitos para evitar escrituras accidentales'
+      },
+      {
+        category: 'fix',
+        description: 'Se amplían las pruebas de reglas, migraciones y rankings para cubrir permisos, conflictos, reintentos y preservación de XP'
+      }
+    ]
+  },
+  {
+    version: '3.4.0',
+    date: '29 de Octubre, 2026',
+    title: 'Módulos configurables por curso y asistencia QR',
+    changes: [
+      {
+        category: 'feature',
+        description: 'Docentes y Admin pueden elegir al crear o editar un curso cuáles módulos estarán disponibles: rankings, asistencia QR, soft skills, justificaciones, Teams y Kairos Gaming'
+      },
+      {
+        category: 'improvement',
+        description: 'La configuración de módulos se aplica en navegación, dashboards, rutas y acciones principales; Firestore impide nuevas operaciones cuando un módulo está desactivado'
+      },
+      {
+        category: 'fix',
+        description: 'Los cursos antiguos sin configuración conservan todos los módulos habilitados y el historial sigue disponible al desactivar un módulo'
+      },
+      {
+        category: 'improvement',
+        description: 'Responsabilidad continúa disponible aunque se desactive Soft skills y la puntualidad automática depende de Asistencia QR; Kairos Gaming queda preparado, sin dinámicas ni plugins implementados'
+      },
+      {
+        category: 'improvement',
+        description: 'Se agregan pruebas para módulos habilitados y deshabilitados, compatibilidad con cursos antiguos y acceso al historial'
+      },
+      {
+        category: 'fix',
+        description: 'La búsqueda de sesiones por QR y código de 6 dígitos se limita a los cursos con matrícula activa para cumplir las reglas de acceso de Firestore'
+      },
+      {
+        category: 'fix',
+        description: 'El registro de asistencia valida que la sesión esté activa, pertenezca al curso indicado y tenga habilitado el módulo QR'
+      },
+      {
+        category: 'improvement',
+        description: 'El escáner usa un único flujo de cámara y detiene correctamente la lectura al cancelar o salir de la pantalla'
+      },
+      {
+        category: 'fix',
+        description: 'Se agregan índices y pruebas para la búsqueda de sesiones, la prevención de duplicados y la creación autorizada de asistencias'
+      },
+      {
+        category: 'improvement',
+        description: 'Los errores al validar códigos o comprobar asistencias se muestran sin tratarlos como códigos inválidos ni continuar el registro'
+      }
+    ]
+  },
   {
     version: '3.3.0',
     date: '27 de Octubre, 2026',

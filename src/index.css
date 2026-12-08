@@ -8,7 +8,12 @@
 ─────────────────────────────────────────────── */
 :root {
   /* Surfaces */
-  --surface-body: linear-gradient(135deg, #e6faf2 0%, #f9fafb 50%, #e6f2f9 100%);
+  --surface-body:
+    radial-gradient(60rem 36rem at 0% -10%, rgba(38, 208, 124, 0.14), transparent 60%),
+    radial-gradient(52rem 34rem at 100% 0%, rgba(26, 142, 209, 0.13), transparent 60%),
+    linear-gradient(180deg, #f7fbfa 0%, #f3f7fa 100%);
+  --gradient-brand: linear-gradient(135deg, #26d07c 0%, #1a8ed1 100%);
+  --ring-brand: rgba(38, 208, 124, 0.35);
   --surface-card: rgba(255, 255, 255, 0.82);
   --surface-card-solid: #ffffff;
   --surface-input: rgba(255, 255, 255, 0.55);
@@ -32,7 +37,11 @@
 }
 
 .dark {
-  --surface-body: linear-gradient(135deg, #080c14 0%, #0d1117 50%, #080e1a 100%);
+  --surface-body:
+    radial-gradient(60rem 36rem at 0% -10%, rgba(38, 208, 124, 0.10), transparent 60%),
+    radial-gradient(52rem 34rem at 100% 0%, rgba(26, 142, 209, 0.12), transparent 60%),
+    linear-gradient(180deg, #070b13 0%, #0a0f1a 100%);
+  --ring-brand: rgba(86, 226, 164, 0.4);
   --surface-card: rgba(20, 24, 40, 0.88);
   --surface-card-solid: #141828;
   --surface-input: rgba(255, 255, 255, 0.06);
@@ -136,7 +145,7 @@
 
   /* — Buttons — */
   .btn-primary {
-    background: linear-gradient(135deg, #26d07c 0%, #1fb668 100%);
+    background: linear-gradient(135deg, #26d07c 0%, #1a8ed1 140%);
     @apply text-white font-semibold px-6 py-3 rounded-xl
       shadow-[0_4px_20px_-2px_rgba(38,208,124,0.3)]
       hover:shadow-[0_6px_24px_-2px_rgba(38,208,124,0.4)]
@@ -177,9 +186,28 @@
     background: var(--surface-card);
     border: 1px solid var(--border-card);
     box-shadow: var(--shadow-card);
-    @apply backdrop-blur-xl rounded-2xl p-8 transition-shadow duration-300;
+    @apply backdrop-blur-xl rounded-3xl p-8 transition-all duration-300;
+    position: relative;
   }
-  .card:hover { box-shadow: var(--shadow-card-hover); }
+  .card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(140deg, rgba(38, 208, 124, 0.35), transparent 40%, rgba(26, 142, 209, 0.3));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s ease;
+  }
+  .card:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); }
+  .card:hover::before { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) {
+    .card:hover { transform: none; }
+  }
 
   .card-lg {
     animation: slideUp 0.4s ease-out;
@@ -193,7 +221,7 @@
   .surface-card {
     background: var(--surface-card-solid);
     border: 1px solid var(--border-base);
-    @apply rounded-xl shadow-sm;
+    @apply rounded-2xl shadow-sm;
   }
 
   /* — Badges — */
@@ -226,7 +254,8 @@
     border-bottom: 1px solid var(--border-card);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
-    @apply shadow-sm sticky top-0 z-50;
+    @apply sticky top-0 z-50;
+    box-shadow: 0 1px 0 0 var(--border-base), 0 12px 24px -20px rgba(0, 0, 0, 0.25);
   }
 
   /* — Icon containers — */
@@ -238,7 +267,135 @@
   .stat-card {
     background: var(--surface-card-solid);
     border: 1px solid var(--border-base);
-    @apply rounded-xl p-5 shadow-sm transition-all duration-200 hover:shadow-md;
+    @apply rounded-2xl p-5 shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5;
+    position: relative;
+    overflow: hidden;
+  }
+  .stat-card::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 3px;
+    background: var(--gradient-brand);
+    opacity: 0.85;
+  }
+
+  /* — Shell (sidebar / header / footer) — */
+  .shell-sidebar {
+    background: var(--surface-nav);
+    border-right: 1px solid var(--border-base);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+  }
+  .shell-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: 1rem;
+  }
+  .shell-brand-mark {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 0.85rem;
+    background: linear-gradient(135deg, rgba(38, 208, 124, 0.16), rgba(26, 142, 209, 0.16));
+    border: 1px solid var(--border-base);
+  }
+  .shell-brand-name {
+    font-size: 1.2rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    background: var(--gradient-brand);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .shell-nav-label {
+    padding: 0 0.85rem 0.4rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .shell-link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: 0.9rem;
+    font-size: 0.92rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: background-color 0.2s, color 0.2s, transform 0.2s;
+  }
+  .shell-link:hover { background: var(--surface-hover); color: var(--text-base); }
+  .shell-link-icon {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.65rem;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .shell-link:hover .shell-link-icon { background: var(--surface-hover); }
+  .shell-link[aria-current='page'] {
+    color: var(--text-base);
+    font-weight: 600;
+    background: linear-gradient(90deg, rgba(38, 208, 124, 0.16), rgba(26, 142, 209, 0.08));
+  }
+  .shell-link[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    left: -0.5rem;
+    top: 22%;
+    bottom: 22%;
+    width: 4px;
+    border-radius: 0 4px 4px 0;
+    background: var(--gradient-brand);
+  }
+  .shell-link[aria-current='page'] .shell-link-icon {
+    background: var(--gradient-brand);
+    color: #fff;
+    box-shadow: 0 6px 16px -6px var(--ring-brand);
+  }
+  .shell-role-card {
+    margin: 0 1rem 1rem;
+    padding: 0.85rem 1rem;
+    border-radius: 1rem;
+    border: 1px solid var(--border-base);
+    background: linear-gradient(135deg, rgba(38, 208, 124, 0.1), rgba(26, 142, 209, 0.1));
+  }
+  .shell-icon-btn {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 0.85rem;
+    border: 1px solid transparent;
+    color: var(--text-secondary);
+    transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+  }
+  .shell-icon-btn:hover { background: var(--surface-hover); border-color: var(--border-base); color: var(--text-base); }
+  .shell-avatar {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    background: var(--gradient-brand);
+    color: #fff;
+    font-weight: 700;
+    box-shadow: 0 0 0 2px var(--surface-card-solid), 0 0 0 4px var(--ring-brand);
+  }
+  .shell-footer {
+    border-top: 1px solid var(--border-base);
+    background: var(--surface-nav);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
   }
 
   /* — Page header — */

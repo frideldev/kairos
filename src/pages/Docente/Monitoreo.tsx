@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { localDateStr } from '../../utils/dateLocal';
@@ -16,8 +16,6 @@ import {
   Gift,
   Medal,
   Zap,
-  Lightbulb,
-  Mountain,
   Trophy,
   BarChart3,
   CalendarRange,
@@ -34,6 +32,13 @@ import { enrollmentService } from '../../services/enrollment.service';
 import { SoftSkillService } from '../../services/soft-skill.service';
 import { stageService } from '../../services/stage.service';
 import { ClassSessionService } from '../../services/class-session.service';
+import { StreakService } from '../../services/streak.service';
+import { worldService } from '../../services/world.service';
+import { courseValueService } from '../../services/course-value.service';
+import { entrepreneurshipThermometerService } from '../../services/entrepreneurship-thermometer.service';
+import { courseEvaluationService } from '../../services/course-evaluation.service';
+import { getCourseValueDisplaySettings } from '../../utils/course-value-display';
+import EntrepreneurshipThermometerCard from '../../components/Courses/EntrepreneurshipThermometerCard';
 import { cachedFetch, CACHE_TTL } from '../../utils/sessionCache';
 import type { Course } from '../../types/course.types';
 import type { Mission } from '../../types/mission.types';
@@ -43,6 +48,11 @@ import type { User } from '../../types/user.types';
 import type { SoftSkillSummary } from '../../types/soft-skill.types';
 import type { StageWithMissions } from '../../types/stage.types';
 import type { ClassSession } from '../../types/class-session.types';
+import type { StreakData } from '../../types/user.types';
+import type { WorldCategory } from '../../types/world.types';
+import type { ThermometerWindowSummary } from '../../utils/entrepreneurship-thermometer';
+import type { CourseEvaluationSnapshot } from '../../types/course-evaluation.types';
+import type { CourseValueSetting } from '../../types/course-value.types';
 
 interface StudentProgress {
   student: User;
@@ -59,6 +69,10 @@ interface StudentProgress {
     total: number;
     rate: number;
   };
+  streakData?: StreakData;
+  thermometer?: ThermometerWindowSummary;
+  courseEvaluation?: CourseEvaluationSnapshot;
+  courseValueXP?: Map<string, number>;
 }
 
 type FilterType = 'all' | 'completed' | 'in-progress' | 'not-started';
@@ -86,16 +100,17 @@ function HorizontalTableRegion({ label, minWidth, children }: {
     </div>
   );
 }
-
 export default function Monitoreo() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [course, setCourse] = useState<Course | null>(null);
+  const [worldCategory, setWorldCategory] = useState<WorldCategory | undefined>();
   const [missions, setMissions] = useState<Mission[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [students, setStudents] = useState<User[]>([]);
   const [progressData, setProgressData] = useState<Map<string, Progress[]>>(new Map());
   const [studentProgress, setStudentProgress] = useState<StudentProgress[]>([]);
+  const [streakByStudent, setStreakByStudent] = useState<Map<string, StreakData>>(new Map());
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterType>('all');
   const [selectedMission, setSelectedMission] = useState<string>('all');
@@ -105,24 +120,20 @@ export default function Monitoreo() {
   const [selectedStudent, setSelectedStudent] = useState<User | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('ranking');
   const [loadingSoftSkills, setLoadingSoftSkills] = useState(false);
+  const [thermometerError, setThermometerError] = useState('');
+  const [softSkillsError, setSoftSkillsError] = useState('');
+  const [courseValueSettings, setCourseValueSettings] = useState<CourseValueSetting[]>([]);
   const [allCourseSessions, setAllCourseSessions] = useState<ClassSession[]>([]);
 
   useEffect(() => {
     if (id) {
       loadData(id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-
-  useEffect(() => {
-    calculateStudentProgress();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [students, allTasks, progressData, selectedMission, selectedStage]);
 
   // Reset mission selector when stage changes
   useEffect(() => {
     setSelectedMission('all');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedStage]);
 
   // Cargar soft skills cuando el modo de vista sea soft-skills
@@ -147,6 +158,8 @@ export default function Monitoreo() {
         console.error('❌ Monitoreo: No se encontró el curso');
         return;
       }
+      const world = await worldService.getById(courseData.world_id);
+      setWorldCategory(world?.category);
 
       // Load missions
       const missionsData = await missionService.getByCourseId(courseId);
@@ -177,6 +190,10 @@ export default function Monitoreo() {
       const studentsList = allUsers.filter(u => u.role === 'estudiante' && enrolledUserIds.has(u.id));
       setStudents(studentsList);
       console.log('👥 Monitoreo: Estudiantes activos en el curso:', studentsList.length, studentsList);
+      const courseStreaks = await StreakService.getStreaksForCourse(courseId);
+      setStreakByStudent(new Map(
+        courseStreaks.map(streak => [streak.user_id, streak])
+      ));
 
       // ✅ OPTIMIZADO: Cargar progreso de todos los estudiantes en una sola query batch
       const progressMap = new Map<string, Progress[]>();
@@ -208,7 +225,7 @@ export default function Monitoreo() {
     }
   };
 
-  const calculateStudentProgress = () => {
+  const calculateStudentProgress = useCallback(() => {
     console.log('📊 Calculando progreso de estudiantes...');
     console.log('  - Estudiantes:', students.length);
     console.log('  - Tareas totales:', allTasks.length);
@@ -263,7 +280,8 @@ export default function Monitoreo() {
         completedTasks: completedCount,
         completionRate,
         totalXP,
-        taskProgress
+        taskProgress,
+        streakData: streakByStudent.get(student.id)
       };
     });
 
@@ -283,7 +301,20 @@ export default function Monitoreo() {
 
     console.log('✅ Progreso calculado. Estudiantes mostrados:', filtered.length);
     setStudentProgress(filtered);
-  };
+  }, [
+    allTasks,
+    filter,
+    missions,
+    progressData,
+    selectedMission,
+    selectedStage,
+    streakByStudent,
+    students
+  ]);
+
+  useEffect(() => {
+    calculateStudentProgress();
+  }, [calculateStudentProgress]);
 
   // Nueva función para cargar soft skills de todos los estudiantes
   const loadSoftSkills = async () => {
@@ -291,6 +322,8 @@ export default function Monitoreo() {
 
     try {
       setLoadingSoftSkills(true);
+      setThermometerError('');
+      setSoftSkillsError('');
       console.log('🎯 Cargando soft skills de estudiantes...');
 
       // Determinar etapa activa y sus sesiones finalizadas
@@ -328,8 +361,43 @@ export default function Monitoreo() {
         })
       );
 
+      const [valueSettings, valueXPByStudent] = await Promise.all([
+        courseValueService.getForCourse(course.id),
+        SoftSkillService.getCourseValueXPByStudent(
+          course.id,
+          progressWithSoftSkills.map(progress => progress.student.id)
+        )
+      ]);
+      setCourseValueSettings(valueSettings);
+      const progressWithConfiguredValues = progressWithSoftSkills.map(progress => ({
+        ...progress,
+        courseValueXP: valueXPByStudent.get(progress.student.id) ?? new Map<string, number>()
+      }));
+
+      let thermometerByStudent = new Map<string, ThermometerWindowSummary>();
+      if (worldCategory === 'emprendimiento') {
+        try {
+          thermometerByStudent = await entrepreneurshipThermometerService.getForCourse(
+            course.id,
+            progressWithConfiguredValues.map(progress => progress.student.id),
+            course.thermometer_proactivity_weights
+          );
+        } catch (thermometerLoadError) {
+          console.error('Error loading entrepreneurship thermometer:', thermometerLoadError);
+          setThermometerError('No se pudo cargar el Termómetro emprendedor. Se muestran los demás datos del curso.');
+        }
+      }
+      const evaluationByStudent = worldCategory === 'educativo'
+        ? await courseEvaluationService.getLatestForCourse(course.id)
+        : new Map<string, CourseEvaluationSnapshot>();
+      const progressWithThermometer = progressWithConfiguredValues.map(progress => ({
+        ...progress,
+        thermometer: thermometerByStudent.get(progress.student.id),
+        courseEvaluation: evaluationByStudent.get(progress.student.id)
+      }));
+
       // Ordenar por XP total de soft skills (ranking)
-      const sortedByXP = [...progressWithSoftSkills].sort((a, b) => {
+      const sortedByXP = [...progressWithThermometer].sort((a, b) => {
         const aXP = a.softSkills?.total_xp || 0;
         const bXP = b.softSkills?.total_xp || 0;
         return bXP - aXP;
@@ -345,6 +413,7 @@ export default function Monitoreo() {
       console.log('✅ Soft skills cargadas');
     } catch (error) {
       console.error('Error loading soft skills:', error);
+      setSoftSkillsError('No se pudieron cargar los valores y XP del curso. Vuelve a intentarlo más tarde.');
     } finally {
       setLoadingSoftSkills(false);
     }
@@ -372,40 +441,6 @@ export default function Monitoreo() {
     }
 
     return <div className="w-6 h-6 rounded-full border-2 border-gray-300 bg-white" />;
-  };
-
-  const getMasteryIcon = (level?: string) => {
-    switch (level) {
-      case 'leyenda':
-        return '🏆';
-      case 'profesional':
-        return '💼';
-      case 'operativo':
-        return '⚙️';
-      case 'supervivencia':
-        return '🆘';
-      case 'entropia':
-        return '⚠️';
-      default:
-        return '📊';
-    }
-  };
-
-  const getMasteryColor = (level?: string) => {
-    switch (level) {
-      case 'leyenda':
-        return 'text-yellow-600 bg-yellow-50 border-yellow-200';
-      case 'profesional':
-        return 'text-blue-600 bg-blue-50 border-blue-200';
-      case 'operativo':
-        return 'text-green-600 bg-green-50 border-green-200';
-      case 'supervivencia':
-        return 'text-orange-600 bg-orange-50 border-orange-200';
-      case 'entropia':
-        return 'text-red-600 bg-red-50 border-red-200';
-      default:
-        return 'text-gray-600 bg-gray-50 border-gray-200';
-    }
   };
 
   const handleBonusXP = async (studentId: string, amount: number) => {
@@ -471,6 +506,10 @@ export default function Monitoreo() {
   const filteredTasks = selectedMission === 'all'
     ? allTasks.filter(t => renderStageMissionIds.includes(t.mission_id))
     : allTasks.filter(t => t.mission_id === selectedMission);
+  const courseValueColumns = getCourseValueDisplaySettings(
+    courseValueSettings,
+    course.modules?.qrAttendance ?? true
+  );
 
   return (
     <div className="space-y-6">
@@ -891,6 +930,16 @@ export default function Monitoreo() {
       {/* Soft Skills View */}
       {viewMode === 'soft-skills' && (
         <div className="space-y-4">
+          {softSkillsError && (
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {softSkillsError}
+            </p>
+          )}
+          {thermometerError && (
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {thermometerError}
+            </p>
+          )}
           {loadingSoftSkills ? (
             <div className="bg-white rounded-lg shadow p-12">
               <div className="flex flex-col items-center justify-center">
@@ -916,15 +965,24 @@ export default function Monitoreo() {
               <div className="bg-gray-50 px-6 py-4 border-b border-gray-200">
                 <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
                   <Award className="w-5 h-5 text-primary-600" />
-                  Soft Skills - Niveles de Maestría
+                  {worldCategory === 'emprendimiento'
+                    ? 'Termómetro emprendedor por estudiante'
+                    : 'Soft Skills - Niveles de Maestría'}
                 </h3>
                 <p className="text-sm text-gray-600 mt-1">
-                  Evaluación de Puntualidad, Innovación, Resiliencia y Responsabilidad
+                  {worldCategory === 'emprendimiento'
+                    ? 'XP ponderado de los últimos 7 días; calibración con al menos 3 días registrados.'
+                    : 'XP de los valores activos configurados para este curso.'}
                 </p>
               </div>
 
               {/* Table */}
-              <HorizontalTableRegion label="Matriz de soft skills por estudiante" minWidth="1480px">
+              <HorizontalTableRegion
+                label={worldCategory === 'emprendimiento'
+                  ? 'Termómetro emprendedor por estudiante'
+                  : 'Matriz de soft skills por estudiante'}
+                minWidth="1480px"
+              >
                 <table className="w-full">
                   <thead className="bg-gray-50 border-b border-gray-200">
                     <tr>
@@ -935,32 +993,18 @@ export default function Monitoreo() {
                         Estudiante
                       </th>
                       <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Nivel de Maestría
+                        {worldCategory === 'emprendimiento'
+                          ? 'Termómetro emprendedor'
+                          : 'Nivel de Maestría'}
                       </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        <div className="flex items-center justify-center gap-1">
-                          <Clock className="w-4 h-4" />
-                          <span>Puntualidad</span>
-                        </div>
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        <div className="flex items-center justify-center gap-1">
-                          <Lightbulb className="w-4 h-4" />
-                          <span>Innovación</span>
-                        </div>
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        <div className="flex items-center justify-center gap-1">
-                          <Mountain className="w-4 h-4" />
-                          <span>Resiliencia</span>
-                        </div>
-                      </th>
-                      <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        <div className="flex items-center justify-center gap-1">
-                          <Target className="w-4 h-4" />
-                          <span>Responsabilidad</span>
-                        </div>
-                      </th>
+                      {courseValueColumns.map(value => (
+                        <th
+                          key={value.value_id}
+                          className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider"
+                        >
+                          {value.name_snapshot}
+                        </th>
+                      ))}
                       <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
                         <div className="flex items-center justify-center gap-1">
                           <Zap className="w-4 h-4" />
@@ -999,6 +1043,8 @@ export default function Monitoreo() {
                   <tbody className="bg-white divide-y divide-gray-200">
                     {studentProgress.map((progress) => {
                       const softSkills = progress.softSkills;
+                      const grade = progress.courseEvaluation?.total_score ??
+                        softSkills?.calculated_grade ?? 0;
                       return (
                         <tr key={progress.student.id} className="hover:bg-gray-50">
                           {/* Rank & XP Soft Skills */}
@@ -1043,57 +1089,57 @@ export default function Monitoreo() {
 
                           {/* Mastery Level */}
                           <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="flex flex-col items-center">
-                              <div className={`px-3 py-1 rounded-full border text-xs font-medium ${getMasteryColor(softSkills?.mastery_level)}`}>
-                                <span className="mr-1">{getMasteryIcon(softSkills?.mastery_level)}</span>
-                                {softSkills?.mastery_level?.toUpperCase() || 'N/A'}
+                            {worldCategory === 'emprendimiento' && progress.thermometer ? (
+                              <EntrepreneurshipThermometerCard
+                                summary={progress.thermometer}
+                                compact
+                              />
+                            ) : worldCategory === 'emprendimiento' ? (
+                              <span className="text-sm text-gray-500">Sin datos</span>
+                            ) : (
+                              <div className="flex flex-col items-center">
+                                {progress.courseEvaluation?.mastery_snapshot ? (
+                                  <>
+                                    <div className="px-3 py-1 rounded-full border text-xs font-medium text-primary-800">
+                                      <span className="mr-1">
+                                        {progress.courseEvaluation.mastery_snapshot.icon}
+                                      </span>
+                                      {progress.courseEvaluation.mastery_snapshot.name}
+                                    </div>
+                                    <span className="mt-1 text-xs text-gray-500">
+                                      {'xp_total' in progress.courseEvaluation.mastery_snapshot
+                                        ? `${progress.courseEvaluation.mastery_snapshot.xp_total} XP`
+                                        : `Evaluación histórica: ${progress.courseEvaluation.mastery_snapshot.score} / 100`}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="text-sm text-gray-500">Sin evaluación</span>
+                                )}
                               </div>
-                              {softSkills?.xp_to_next_level !== null && softSkills?.xp_to_next_level !== undefined && (
-                                <span className="text-xs text-gray-500 mt-1">
-                                  {softSkills.xp_to_next_level > 0 
-                                    ? `Faltan ${softSkills.xp_to_next_level} XP`
-                                    : '✓ Nivel máximo'
-                                  }
+                            )}
+                          </td>
+
+                          {courseValueColumns.map(value => {
+                            let xp = progress.courseValueXP?.get(value.value_id) ?? 0;
+                            if (courseValueSettings.length === 0) {
+                              switch (value.value_id) {
+                                case 'puntualidad': xp = softSkills?.puntualidad_xp ?? 0; break;
+                                case 'innovacion': xp = softSkills?.innovacion_xp ?? 0; break;
+                                case 'resiliencia': xp = softSkills?.resiliencia_xp ?? 0; break;
+                                case 'responsabilidad': xp = softSkills?.responsabilidad_xp ?? 0; break;
+                              }
+                            }
+                            return (
+                              <td
+                                key={value.value_id}
+                                className="px-6 py-4 whitespace-nowrap text-center"
+                              >
+                                <span className="text-sm font-semibold text-primary-700">
+                                  {xp} XP
                                 </span>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Puntualidad */}
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <div className="flex flex-col items-center">
-                              <span className="text-sm font-semibold text-blue-600">
-                                {softSkills?.puntualidad_xp || 0} XP
-                              </span>
-                            </div>
-                          </td>
-
-                          {/* Innovación */}
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <div className="flex flex-col items-center">
-                              <span className="text-sm font-semibold text-purple-600">
-                                {softSkills?.innovacion_xp || 0} XP
-                              </span>
-                            </div>
-                          </td>
-
-                          {/* Resiliencia */}
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <div className="flex flex-col items-center">
-                              <span className="text-sm font-semibold text-green-600">
-                                {softSkills?.resiliencia_xp || 0} XP
-                              </span>
-                            </div>
-                          </td>
-
-                          {/* Responsabilidad */}
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <div className="flex flex-col items-center">
-                              <span className="text-sm font-semibold text-orange-600">
-                                {softSkills?.responsabilidad_xp || 0} XP
-                              </span>
-                            </div>
-                          </td>
+                              </td>
+                            );
+                          })}
 
                           {/* Pro-actividad (nueva columna) */}
                           <td className="px-6 py-4 whitespace-nowrap text-center">
@@ -1108,7 +1154,7 @@ export default function Monitoreo() {
 
                           {/* Racha diaria */}
                           {(() => {
-                            const streakData = progress.student.streak_data;
+                            const streakData = progress.streakData;
                             const current = streakData?.current_streak ?? 0;
                             const lastDate = streakData?.last_streak_date ?? '';
                             const today = localDateStr();
@@ -1144,12 +1190,12 @@ export default function Monitoreo() {
                           <td className="px-6 py-4 whitespace-nowrap text-center">
                             <div className="flex flex-col items-center">
                               <span className={`text-sm font-bold ${
-                                (softSkills?.calculated_grade || 0) >= 85 ? 'text-green-600' :
-                                (softSkills?.calculated_grade || 0) >= 70 ? 'text-blue-600' :
-                                (softSkills?.calculated_grade || 0) >= 51 ? 'text-yellow-600' :
+                                grade >= 85 ? 'text-green-600' :
+                                grade >= 70 ? 'text-blue-600' :
+                                grade >= 51 ? 'text-yellow-600' :
                                 'text-red-600'
                               }`}>
-                                {softSkills?.calculated_grade || 0} / 100
+                                {grade.toFixed(2)} / 100
                               </span>
                             </div>
                           </td>

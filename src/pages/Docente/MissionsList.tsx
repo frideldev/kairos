@@ -14,7 +14,6 @@ import type { StageWithMissions } from '../../types/stage.types';
 
 interface MissionCardProps {
   mission: Mission;
-  courseId: string;
   onNavigate: (id: string) => void;
   onEdit: (id: string) => void;
 }
@@ -31,7 +30,7 @@ function getTimeStatus(mission: Mission) {
   return { text: `${days}d restantes`, color: 'bg-green-100 text-green-700' };
 }
 
-function MissionCard({ mission, courseId: _courseId, onNavigate, onEdit }: MissionCardProps) {
+function MissionCard({ mission, onNavigate, onEdit }: MissionCardProps) {
   const timeStatus = getTimeStatus(mission);
   return (
     <div className="bg-white rounded-lg border border-gray-200 hover:border-primary-300 hover:shadow-md transition-all p-5">
@@ -210,7 +209,6 @@ export default function MissionsList() {
               <MissionCard
                 key={m.id}
                 mission={m}
-                courseId={courseId!}
                 onNavigate={handleNavigate}
                 onEdit={handleEdit}
               />
@@ -293,7 +291,7 @@ export default function MissionsList() {
           <div className="grid grid-cols-1 gap-3">
             {filterBySearch(allMissions).map(m => (
               <MissionCard
-                key={m.id} mission={m} courseId={courseId!}
+                key={m.id} mission={m}
                 onNavigate={handleNavigate} onEdit={handleEdit}
               />
             ))}
@@ -356,7 +354,7 @@ export default function MissionsList() {
               <div className="grid grid-cols-1 gap-3 pl-2 border-l-2 border-dashed border-gray-200">
                 {unstagedMissions.map(m => (
                   <MissionCard
-                    key={m.id} mission={m} courseId={courseId!}
+                    key={m.id} mission={m}
                     onNavigate={handleNavigate} onEdit={handleEdit}
                   />
                 ))}

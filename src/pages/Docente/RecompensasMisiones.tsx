@@ -14,6 +14,7 @@ import { courseService } from '../../services/course.service';
 import { missionService } from '../../services/mission.service';
 import { taskService } from '../../services/task.service';
 import { progressService } from '../../services/progress.service';
+import { courseTeamMembershipService } from '../../services/course-team-membership.service';
 import { userService } from '../../services/user.service';
 import { enrollmentService } from '../../services/enrollment.service';
 import type { Course } from '../../types/course.types';
@@ -186,6 +187,12 @@ export default function RecompensasMisiones() {
     try {
       setProcessing(studentId);
       console.log('💰 Otorgando XP de misión:', { studentId, xpAmount });
+      const membership = selectedMission.syndicate_xp
+        ? await courseTeamMembershipService.getForStudent(
+          studentId,
+          selectedMission.course_id
+        )
+        : null;
 
       // Award custom mission XP
       await progressService.awardManualMissionXP(
@@ -193,7 +200,7 @@ export default function RecompensasMisiones() {
         selectedMission.id,
         xpAmount,
         course.docente_id,
-        student.student.syndicate_id || null,
+        membership?.syndicate_id || null,
         !!selectedMission.syndicate_xp
       );
 

@@ -16,9 +16,12 @@ import {
   Shield,
   GraduationCap,
   MailPlus,
-  QrCode
+  QrCode,
+  Tags,
+  Thermometer,
+  Puzzle,
+  FileUp
 } from 'lucide-react';
-import logo from '../../assets/isotipo.png';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -95,15 +98,34 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
   useEffect(() => {
     if (!isOpen) return;
 
-    const handleEscape = (event: KeyboardEvent) => {
+    const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose();
         document.getElementById('kairos-menu-toggle')?.focus();
+        return;
+      }
+
+      if (event.key !== 'Tab') return;
+
+      const sidebar = document.getElementById('kairos-sidebar');
+      const focusableElements = sidebar?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (!focusableElements?.length) return;
+
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements[focusableElements.length - 1];
+      if (event.shiftKey && document.activeElement === firstElement) {
+        event.preventDefault();
+        lastElement.focus();
+      } else if (!event.shiftKey && document.activeElement === lastElement) {
+        event.preventDefault();
+        firstElement.focus();
       }
     };
 
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
   // Menú dinámico según el rol
@@ -116,6 +138,11 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
         { title: 'Estudiantes', icon: GraduationCap, path: '/admin/estudiantes' },
         { title: 'Invitaciones', icon: MailPlus, path: '/admin/invitaciones' },
         { title: 'Cursos', icon: BookOpen, path: '/admin/cursos' },
+        { title: 'Valores', icon: Tags, path: '/admin/valores' },
+        { title: 'Evaluación', icon: GraduationCap, path: '/admin/evaluacion' },
+        { title: 'Termómetro', icon: Thermometer, path: '/admin/termometro' },
+        { title: 'Kairos Gaming', icon: Puzzle, path: '/admin/gaming/plugins' },
+        { title: 'Importar XP Asertiva', icon: FileUp, path: '/admin/xp/asertiva' },
         { title: 'Pendientes', icon: Clock, path: '/admin/docentes-pendientes' },
       ];
     }
@@ -150,6 +177,7 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
   };
 
   const menuItems = getMenuItems();
+  const sectionLabel = isAdmin ? 'Administración' : isDocente ? 'Docente' : isEstudiante ? 'Estudiante' : 'Menú';
 
   return (
     <>
@@ -165,10 +193,12 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
       {/* Sidebar */}
       <aside
         id="kairos-sidebar"
+        role={isOpen ? 'dialog' : undefined}
+        aria-modal={isOpen ? true : undefined}
         aria-label="Navegación principal"
         className={`
           fixed top-0 left-0 z-50 flex h-dvh w-64 flex-col
-          bg-white dark:bg-[#0d1117] border-r border-gray-200 dark:border-[#1e2535]
+          shell-sidebar
           transform transition-transform duration-300 ease-in-out
           ${isOpen ? 'visible' : 'invisible lg:visible'}
           lg:translate-x-0 lg:static lg:z-auto
@@ -176,17 +206,20 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
         `}
       >
         {/* Logo */}
-        <div className="flex items-center justify-between h-16 px-4 border-b border-gray-200 dark:border-[#1e2535]">
-          <Link to="/dashboard" className="flex items-center space-x-3">
-            <img src={logo} alt="Kairos" className="w-8 h-8" />
-            <span className="text-xl font-bold bg-linear-to-r from-primary-500 to-secondary-500 bg-clip-text text-transparent">
-              Kairos
+        <div className="flex items-center justify-between h-16 px-4">
+          <Link to="/dashboard" className="shell-brand" aria-label="Kairos, ir al inicio">
+            <span className="shell-brand-mark">
+              <img src="/isotipo.png" alt="" className="w-7 h-7 object-contain" />
+            </span>
+            <span className="flex flex-col">
+              <span className="shell-brand-name">Kairos</span>
+              <span className="text-[0.65rem] font-medium" style={{ color: 'var(--text-muted)' }}>by Merakisys</span>
             </span>
           </Link>
           <button
             onClick={onClose}
             aria-label="Cerrar menú de navegación"
-            className="lg:hidden p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-white/5 text-gray-600 dark:text-gray-400">
+            className="lg:hidden shell-icon-btn">
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -194,7 +227,8 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
         </div>
 
         {/* Navigation */}
-        <nav aria-label="Secciones" className="flex-1 overflow-y-auto p-4 space-y-1">
+        <nav aria-label="Secciones" className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+          <p className="shell-nav-label" aria-hidden="true">{sectionLabel}</p>
           {menuItems.filter(item => item.module === undefined || availableModules[item.module]).map((item) => {
             const Icon = item.icon;
             return (
@@ -203,22 +237,21 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
                 to={item.path}
                 onClick={onClose}
                 aria-current={isActive(item.path) ? 'page' : undefined}
-                className={`
-                  flex items-center space-x-3 px-4 py-3 rounded-xl font-medium
-                  transition-all duration-200
-                  ${
-                    isActive(item.path)
-                      ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400 shadow-sm'
-                      : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5'
-                  }
-                `}
+                className="shell-link"
               >
-                <Icon aria-hidden="true" className="w-5 h-5" />
+                <span className="shell-link-icon">
+                  <Icon aria-hidden="true" className="w-[1.15rem] h-[1.15rem]" />
+                </span>
                 <span>{item.title}</span>
               </Link>
             );
           })}
         </nav>
+
+        <div className="shell-role-card">
+          <p className="text-xs font-bold" style={{ color: 'var(--text-base)' }}>Aprende, avanza y crece</p>
+          <p className="text-[0.7rem] mt-0.5" style={{ color: 'var(--text-secondary)' }}>Espacio de {sectionLabel.toLowerCase()}</p>
+        </div>
 
       </aside>
     </>

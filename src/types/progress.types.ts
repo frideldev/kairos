@@ -20,6 +20,8 @@ export interface Progress {
   mission_xp_awarded?: number; // XP de misión otorgado manualmente
   mission_xp_awarded_by?: string; // ID del docente que otorgó el XP de misión
   mission_xp_awarded_at?: Timestamp | null; // Fecha en que se otorgó el XP de misión
+  course_xp_event_id?: string;
+  team_xp_progress_id?: string;
   is_on_time_delivery?: boolean; // Entrega a tiempo (para badge Responsabilidad — approval missions)
   created_at: Timestamp;
   updated_at: Timestamp;

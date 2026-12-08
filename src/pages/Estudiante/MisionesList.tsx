@@ -114,28 +114,48 @@ export default function EstudianteMisionesList() {
       setCourseAllStages(allStagesMap);
       setCourseActiveStages(activeStagesMap);
 
-      // ✅ OPTIMIZADO: Cargar misiones en paralelo
-      const missionPromises = worldCourses.map(course => 
-        missionService.getByCourseId(course.id)
-      );
-      const missionArrays = await Promise.all(missionPromises);
-      const allMissions = missionArrays.flat();
-      console.log('✅ MisionesList: Total de misiones encontradas:', allMissions.length);
-
-      // Filtrar misiones secretas - no deben ser visibles para estudiantes
-      const visibleMissions = allMissions.filter(m => !m.is_secret);
-      console.log('🔒 MisionesList: Misiones secretas filtradas. Total visible:', visibleMissions.length, 'de', allMissions.length);
-
-      // ✅ OPTIMIZADO: Cargar TODAS las tareas en una sola query batch
-      const missionIds = visibleMissions.map(m => m.id);
-      const allTasksMap = await taskService.getByMissionIds(missionIds);
-      console.log('📋 MisionesList: Tareas cargadas en batch para', missionIds.length, 'misiones');
-
       // ✅ OPTIMIZADO: Load student progress en una sola query filtrada
       const studentProgress = await progressService.getAll([
         where('user_id', '==', currentUser.uid)
       ]);
       console.log('📊 MisionesList: Progreso del estudiante:', studentProgress.length, 'registros');
+
+      const progressMissionIds = [...new Set(
+        studentProgress.map(progress => progress.mission_id)
+      )];
+      const missionArrays = await Promise.all(worldCourses.map(course =>
+        missionService.getStudentVisibleByCourseId(
+          course.id,
+          currentUser.uid,
+          progressMissionIds
+        )
+      ));
+      const allMissions = missionArrays.flat();
+      console.log('✅ MisionesList: Total de misiones accesibles:', allMissions.length);
+
+      const progressMissionIdSet = new Set(progressMissionIds);
+      const visibleMissions = allMissions.filter(mission =>
+        !mission.is_secret &&
+        (mission.is_active || progressMissionIdSet.has(mission.id))
+      );
+      console.log('🔒 MisionesList: Misiones filtradas. Total visible:', visibleMissions.length);
+
+      // ✅ OPTIMIZADO: Cargar TODAS las tareas en una sola query batch
+      const missionIds = visibleMissions.map(mission => mission.id);
+      const historicalTaskIds = studentProgress.map(progress => progress.task_id);
+      const taskArrays = await Promise.all(visibleMissions.map(mission =>
+        taskService.getVisibleForStudent(
+          mission.id,
+          mission.course_id,
+          currentUser.uid,
+          historicalTaskIds,
+          mission.student_can_submit !== false
+        )
+      ));
+      const allTasksMap = new Map(
+        missionIds.map((missionId, index) => [missionId, taskArrays[index]])
+      );
+      console.log('📋 MisionesList: Tareas cargadas en batch para', missionIds.length, 'misiones');
 
       // Enrich missions with progress and course data (sin queries adicionales)
       const enrichedMissions: MissionWithProgress[] = visibleMissions.map((mission) => {
@@ -800,7 +820,7 @@ function MissionCard({ mission, activeStage, onClick }: MissionCardProps) {
             <div className="flex items-center justify-between text-sm">
               <span className="text-gray-600 flex items-center gap-2">
                 <Users className="w-4 h-4 text-purple-600" />
-                Sindicato XP
+                Team XP
               </span>
               <span className="text-purple-700 font-bold">+{mission.syndicate_xp}</span>
             </div>

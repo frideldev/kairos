@@ -14,6 +14,13 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
+interface BadgeDebugRecord {
+  id: string;
+  badge_type?: unknown;
+  earned_at?: unknown;
+  metadata?: unknown;
+}
+
 async function debugBadges() {
   console.log('🏆 === DEBUG BADGES ===\n');
 
@@ -33,11 +40,12 @@ async function debugBadges() {
 
     // 2. Show all badges
     console.log('🎯 Badges otorgados:');
-    const badgesByUser = new Map<string, any[]>();
+    const badgesByUser = new Map<string, BadgeDebugRecord[]>();
 
     allBadgesSnap.forEach(doc => {
       const data = doc.data();
       const userId = data.user_id;
+      if (typeof userId !== 'string') return;
       
       if (!badgesByUser.has(userId)) {
         badgesByUser.set(userId, []);
@@ -46,7 +54,10 @@ async function debugBadges() {
       badgesByUser.get(userId)?.push({
         id: doc.id,
         badge_type: data.badge_type,
-        earned_at: data.earned_at?.toDate?.() || data.earned_at,
+        earned_at: data.earned_at && typeof data.earned_at === 'object' && 'toDate' in data.earned_at
+          && typeof data.earned_at.toDate === 'function'
+          ? data.earned_at.toDate()
+          : data.earned_at,
         metadata: data.metadata
       });
     });
@@ -56,7 +67,7 @@ async function debugBadges() {
       console.log(`   Badges: ${badges.length}`);
       badges.forEach(badge => {
         console.log(`   - ${badge.badge_type} (${badge.earned_at})`);
-        if (badge.metadata && Object.keys(badge.metadata).length > 0) {
+        if (badge.metadata && typeof badge.metadata === 'object' && Object.keys(badge.metadata).length > 0) {
           console.log(`     Metadata:`, badge.metadata);
         }
       });
@@ -75,6 +86,7 @@ async function debugBadges() {
       const data = doc.data();
       const userId = data.user_id;
       const missionId = data.mission_id;
+      if (typeof userId !== 'string' || typeof missionId !== 'string') return;
       
       if (!progressByUser.has(userId)) {
         progressByUser.set(userId, new Set());

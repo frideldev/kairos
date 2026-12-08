@@ -15,7 +15,8 @@ import {
   Lightbulb,
   Flame,
   Shield,
-  FileText
+  FileText,
+  Thermometer
 } from 'lucide-react';
 import KairosGuardian from '../../components/KairosGuardian';
 import { GUARDIAN_META, getGuardianPhase } from '../../components/KairosGuardian/utils';
@@ -24,17 +25,25 @@ import { courseService } from '../../services/course.service';
 import { missionService } from '../../services/mission.service';
 import { progressService } from '../../services/progress.service';
 import { syndicateService } from '../../services/syndicate.service';
+import { courseTeamMembershipService } from '../../services/course-team-membership.service';
 import { enrollmentService } from '../../services/enrollment.service';
 import { userService } from '../../services/user.service';
 import { stageService } from '../../services/stage.service';
+import { worldService } from '../../services/world.service';
+import { entrepreneurshipThermometerService } from '../../services/entrepreneurship-thermometer.service';
 import { cachedFetch, CACHE_TTL } from '../../utils/sessionCache';
 import { SoftSkillService } from '../../services/soft-skill.service';
+import { StreakService } from '../../services/streak.service';
 import { isCourseModuleEnabled } from '../../constants/courseModules';
+import EntrepreneurshipThermometerCard from '../../components/Courses/EntrepreneurshipThermometerCard';
 import type { Course } from '../../types/course.types';
 import type { Stage } from '../../types/stage.types';
 import type { Mission } from '../../types/mission.types';
 import type { Syndicate } from '../../types/syndicate.types';
 import type { SoftSkillSummary } from '../../types/soft-skill.types';
+import type { StreakData } from '../../types/user.types';
+import type { WorldCategory } from '../../types/world.types';
+import type { ThermometerWindowSummary } from '../../utils/entrepreneurship-thermometer';
 
 interface StudentStats {
   totalXP: number;
@@ -49,7 +58,6 @@ export default function EstudianteDashboard() {
   const authContext = useContext(AuthContext);
   if (!authContext) throw new Error('AuthContext required');
   const { user: currentUser, userProfile } = authContext;
-  const streak = userProfile?.streak_data;
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<StudentStats>({
@@ -61,25 +69,29 @@ export default function EstudianteDashboard() {
     totalStudents: 0
   });
   const [enrolledCourses, setEnrolledCourses] = useState<Course[]>([]);
+  const [selectedCourseId, setSelectedCourseId] = useState('');
+  const [streak, setStreak] = useState<StreakData | null>(null);
   const [activeMissions, setActiveMissions] = useState<Mission[]>([]);
   const [syndicate, setSyndicate] = useState<Syndicate | null>(null);
+  const [teamCourseId, setTeamCourseId] = useState<string | null>(null);
   const [courseActiveStages, setCourseActiveStages] = useState<Map<string, Stage>>(new Map());
   const [softSkillPreview, setSoftSkillPreview] = useState<SoftSkillSummary | null>(null);
-  const rankingsEnabled = enrolledCourses.some(course =>
-    isCourseModuleEnabled(course.modules, 'rankings')
-  );
-  const qrAttendanceEnabled = enrolledCourses.some(course =>
-    isCourseModuleEnabled(course.modules, 'qrAttendance')
-  );
-  const softSkillsEnabled = enrolledCourses.some(course =>
-    isCourseModuleEnabled(course.modules, 'softSkills')
-  );
-  const justificationsEnabled = enrolledCourses.some(course =>
-    isCourseModuleEnabled(course.modules, 'justifications')
-  );
-  const teamsEnabled = enrolledCourses.some(course =>
-    isCourseModuleEnabled(course.modules, 'teams')
-  );
+  const [courseCategory, setCourseCategory] = useState<WorldCategory | null>(null);
+  const [thermometerSummary, setThermometerSummary] = useState<ThermometerWindowSummary | null>(null);
+  const [thermometerError, setThermometerError] = useState('');
+  const selectedCourse = enrolledCourses.find(course => course.id === selectedCourseId) ??
+    enrolledCourses[0] ??
+    null;
+  const rankingsEnabled = !!selectedCourse &&
+    isCourseModuleEnabled(selectedCourse.modules, 'rankings');
+  const qrAttendanceEnabled = !!selectedCourse &&
+    isCourseModuleEnabled(selectedCourse.modules, 'qrAttendance');
+  const softSkillsEnabled = !!selectedCourse &&
+    isCourseModuleEnabled(selectedCourse.modules, 'softSkills');
+  const justificationsEnabled = !!selectedCourse &&
+    isCourseModuleEnabled(selectedCourse.modules, 'justifications');
+  const teamsEnabled = !!selectedCourse &&
+    isCourseModuleEnabled(selectedCourse.modules, 'teams');
 
   useEffect(() => {
     if (currentUser) {
@@ -88,46 +100,87 @@ export default function EstudianteDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
 
-  const loadDashboardData = async () => {
+  const loadDashboardData = async (preferredCourseId?: string) => {
     if (!currentUser) return;
 
     try {
       setLoading(true);
 
       // ✅ OPTIMIZADO: Paralelizar queries independientes
-      const [userData, enrolledCourses] = await Promise.all([
+      const [userData, activeCourses] = await Promise.all([
         userService.getById(currentUser.uid),
         courseService.getEnrolledByUserId(currentUser.uid)
       ]);
+      const primaryCourse = activeCourses.find(course => course.id === preferredCourseId) ??
+        activeCourses[0] ??
+        null;
+      const displayedCourses = activeCourses.slice(0, 4);
+      const coursesWithStages = primaryCourse &&
+        !displayedCourses.some(course => course.id === primaryCourse.id)
+        ? [...displayedCourses, primaryCourse]
+        : displayedCourses;
+      setSelectedCourseId(primaryCourse?.id ?? '');
+      setEnrolledCourses(activeCourses);
 
       const totalXP = userData?.xp_total || 0;
       const level = Math.floor(totalXP / 1000) + 1; // 1000 XP por nivel
 
-      console.log('📝 Dashboard: Cursos con matrícula activa:', enrolledCourses.length, enrolledCourses);
-      const displayedCourses = enrolledCourses.slice(0, 4);
-      setEnrolledCourses(displayedCourses);
-      const courseRankingsEnabled = enrolledCourses.some(course =>
-        isCourseModuleEnabled(course.modules, 'rankings')
-      );
-      const courseTeamsEnabled = enrolledCourses.some(course =>
-        isCourseModuleEnabled(course.modules, 'teams')
-      );
+      console.log('📝 Dashboard: Cursos con matrícula activa:', activeCourses.length, activeCourses);
+      setStreak(primaryCourse
+        ? await StreakService.getStreakData(currentUser.uid, primaryCourse.id)
+        : null);
+      const courseRankingsEnabled = !!primaryCourse &&
+        isCourseModuleEnabled(primaryCourse.modules, 'rankings');
+      const teamCourse = primaryCourse &&
+        isCourseModuleEnabled(primaryCourse.modules, 'teams')
+        ? primaryCourse
+        : null;
+      setTeamCourseId(teamCourse?.id || null);
+      setSoftSkillPreview(null);
+      setCourseCategory(null);
+      setThermometerSummary(null);
+      setThermometerError('');
 
-      // Cargar preview de maestría soft skills en paralelo (fire-and-forget)
-      if (enrolledCourses[0]?.id &&
-          isCourseModuleEnabled(enrolledCourses[0].modules, 'softSkills')) {
-        SoftSkillService.getSoftSkillSummary(
-          currentUser.uid,
-          enrolledCourses[0].id,
-          enrolledCourses[0].world_id
-        )
-          .then(summary => setSoftSkillPreview(summary))
-          .catch(() => { /* no crítico */ });
+      let selectedCourseCategory: WorldCategory | null = null;
+      if (primaryCourse) {
+        try {
+          const world = await worldService.getById(primaryCourse.world_id);
+          selectedCourseCategory = world?.category ?? null;
+        } catch (error) {
+          console.error('Error loading selected course category:', error);
+        }
+      }
+      setCourseCategory(selectedCourseCategory);
+
+      if (primaryCourse && isCourseModuleEnabled(primaryCourse.modules, 'softSkills')) {
+        try {
+          const preview = await SoftSkillService.getSoftSkillSummary(
+            currentUser.uid,
+            primaryCourse.id,
+            primaryCourse.world_id
+          );
+          setSoftSkillPreview(preview);
+        } catch (error) {
+          console.error('Error loading soft skill dashboard preview:', error);
+        }
+        if (selectedCourseCategory === 'emprendimiento') {
+          try {
+            const summary = await entrepreneurshipThermometerService.getForStudent(
+              primaryCourse.id,
+              currentUser.uid,
+              primaryCourse.thermometer_proactivity_weights
+            );
+            setThermometerSummary(summary);
+          } catch (error) {
+            console.error('Error loading dashboard entrepreneurship thermometer:', error);
+            setThermometerError('No se pudo cargar el Termómetro emprendedor.');
+          }
+        }
       }
 
-      // Load active stage per displayed course
+      // Load active stage for the visible courses and the selected course.
       const stageEntries = await Promise.all(
-        displayedCourses.map(async (c) => {
+        coursesWithStages.map(async (c) => {
           const active = await stageService.getActiveByCourseId(c.id);
           return [c.id, active] as [string, Stage | null];
         })
@@ -136,13 +189,11 @@ export default function EstudianteDashboard() {
       stageEntries.forEach(([cId, stage]) => { if (stage) stagesMap.set(cId, stage); });
       setCourseActiveStages(stagesMap);
 
-      // ✅ OPTIMIZADO: Cargar misiones en paralelo
+      // Keep dashboard missions scoped to the selected active course.
       const now = new Date();
-      const missionPromises = enrolledCourses.map(course => 
-        missionService.getByCourseId(course.id)
-      );
-      const missionArrays = await Promise.all(missionPromises);
-      const allMissions = missionArrays.flat();
+      const allMissions = primaryCourse
+        ? await missionService.getByCourseId(primaryCourse.id)
+        : [];
 
       const activeMissionsList = allMissions.filter(m => {
         const startTime = m.start_time ? new Date(m.start_time.seconds * 1000) : null;
@@ -153,7 +204,7 @@ export default function EstudianteDashboard() {
 
       setActiveMissions(activeMissionsList.slice(0, 5)); // Show max 5
 
-      const worldId = displayedCourses[0]?.world_id || userData?.world_id || '';
+      const worldId = primaryCourse?.world_id || userData?.world_id || '';
       const [studentProgress, allStudents] = await Promise.all([
         progressService.getAll([where('user_id', '==', currentUser.uid)]),
         courseRankingsEnabled
@@ -170,8 +221,8 @@ export default function EstudianteDashboard() {
 
       // Ranking acotado al curso principal (evita contar estudiantes de otros cursos del mundo)
       let rankingStudents = allStudents;
-      if (courseRankingsEnabled && displayedCourses.length > 0) {
-        const primaryEnrollments = await enrollmentService.getCourseEnrollments(displayedCourses[0].id);
+      if (courseRankingsEnabled && primaryCourse) {
+        const primaryEnrollments = await enrollmentService.getCourseEnrollments(primaryCourse.id);
         const primaryEnrolledIds = new Set(primaryEnrollments.map(e => e.user_id));
         const courseScoped = allStudents.filter(s => primaryEnrolledIds.has(s.id));
         if (courseScoped.length > 0) rankingStudents = courseScoped;
@@ -179,10 +230,15 @@ export default function EstudianteDashboard() {
       const sortedStudents = [...rankingStudents].sort((a, b) => (b.xp_total || 0) - (a.xp_total || 0));
       const currentRank = sortedStudents.findIndex(s => s.id === currentUser.uid) + 1;
 
-      // Load student's syndicate
-      if (courseTeamsEnabled && userData?.syndicate_id) {
-        const studentSyndicate = await syndicateService.getById(userData.syndicate_id);
-        setSyndicate(studentSyndicate);
+      if (teamCourse) {
+        const membership = await courseTeamMembershipService.getForStudent(
+          currentUser.uid,
+          teamCourse.id
+        );
+        const studentTeam = membership
+          ? await syndicateService.getById(membership.syndicate_id)
+          : null;
+        setSyndicate(studentTeam);
       } else {
         setSyndicate(null);
       }
@@ -248,11 +304,36 @@ export default function EstudianteDashboard() {
           {new Date().toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'long' })}
         </p>
       </div>
+      {enrolledCourses.length > 0 && (
+        <div className="rounded-xl border border-primary-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/5">
+          <label
+            htmlFor="student-dashboard-course"
+            className="mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+          >
+            Curso activo del dashboard
+          </label>
+          <select
+            id="student-dashboard-course"
+            value={selectedCourse?.id ?? ''}
+            disabled={enrolledCourses.length === 1}
+            onChange={event => {
+              const nextCourseId = event.target.value;
+              setSelectedCourseId(nextCourseId);
+              void loadDashboardData(nextCourseId);
+            }}
+            className="min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-default disabled:opacity-100 dark:border-white/15 dark:bg-gray-900 dark:text-white sm:max-w-md"
+          >
+            {enrolledCourses.map(course => (
+              <option key={course.id} value={course.id}>{course.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* ── STATS ROW ── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <button
-          onClick={() => navigate(enrolledCourses[0]?.id ? `/estudiante/bitacora/${enrolledCourses[0].id}` : '/estudiante/bitacora')}
+          onClick={() => navigate(selectedCourse?.id ? `/estudiante/bitacora/${selectedCourse.id}` : '/estudiante/bitacora')}
           className="text-left bg-linear-to-br from-orange-50 to-amber-50 dark:from-orange-950/30 dark:to-amber-900/20 border border-orange-200 dark:border-orange-800/30 rounded-xl p-4 sm:p-5 hover:border-orange-400 dark:hover:border-orange-600 transition-all hover:shadow-sm"
         >
           <div className="flex items-center justify-between mb-3">
@@ -263,7 +344,9 @@ export default function EstudianteDashboard() {
               {streak?.current_streak ?? 0}
             </span>
           </div>
-          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Racha</p>
+          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+            Racha{selectedCourse ? ` · ${selectedCourse.name}` : ''}
+          </p>
           <p className="text-sm font-semibold text-gray-900 dark:text-white mt-0.5">
             {(streak?.current_streak ?? 0) > 0 ? 'días seguidos 🔥' : 'Empieza hoy'}
           </p>
@@ -282,7 +365,11 @@ export default function EstudianteDashboard() {
         </div>
 
         {rankingsEnabled && <button
-          onClick={() => navigate('/estudiante/ranking')}
+          onClick={() => navigate(
+            selectedCourse
+              ? `/estudiante/ranking/curso/${selectedCourse.id}`
+              : '/estudiante/ranking'
+          )}
           className="text-left bg-linear-to-br from-yellow-50 to-yellow-100 dark:from-yellow-950/30 dark:to-yellow-900/20 border border-yellow-200 dark:border-yellow-800/30 rounded-xl p-4 sm:p-5 hover:border-yellow-400 dark:hover:border-yellow-600 transition-all hover:shadow-sm"
         >
           <div className="flex items-center justify-between mb-3">
@@ -329,20 +416,34 @@ export default function EstudianteDashboard() {
               </div>
               <span className="text-sm font-semibold text-gray-800 dark:text-gray-200 text-center leading-tight">Escanear QR</span>
             </button>}
-            {softSkillsEnabled && enrolledCourses.length > 0 && (
-            <button
-                onClick={() => navigate(`/estudiante/cursos/${enrolledCourses[0].id}/soft-skills`)}
+            {softSkillsEnabled && selectedCourse && (
+            <Link
+                to={`/estudiante/cursos/${selectedCourse.id}/soft-skills`}
                 className="flex flex-col items-center gap-2 p-4 sm:p-5 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800/30 rounded-xl hover:bg-purple-100 dark:hover:bg-purple-900/40 transition-all hover:shadow-sm overflow-hidden"
               >
                 {/* Icon / Mastery emoji */}
                 <div className="p-2.5 bg-purple-500/15 rounded-xl">
-                  {softSkillPreview
+                  {courseCategory === 'emprendimiento'
+                    ? <Thermometer className="w-6 h-6 text-orange-600 dark:text-orange-400" />
+                    : softSkillPreview
                     ? <span className="text-xl leading-none block">{softSkillPreview.mastery_level_info.icon}</span>
                     : <Lightbulb className="w-6 h-6 text-purple-600 dark:text-purple-400" />
                   }
                 </div>
                 <span className="text-sm font-semibold text-gray-800 dark:text-gray-200 text-center leading-tight">Soft Skills</span>
-                {softSkillPreview ? (
+                {courseCategory === 'emprendimiento' ? (
+                  thermometerError ? (
+                    <span role="alert" className="text-center text-[10px] text-red-600 dark:text-red-300">
+                      {thermometerError}
+                    </span>
+                  ) : thermometerSummary ? (
+                    <EntrepreneurshipThermometerCard summary={thermometerSummary} compact />
+                  ) : (
+                    <span className="text-[10px] text-orange-600 dark:text-orange-300">
+                      Cargando termómetro…
+                    </span>
+                  )
+                ) : softSkillPreview ? (
                   <>
                     <span className="text-[11px] font-extrabold text-purple-700 dark:text-purple-300 tracking-wide leading-none">
                       {softSkillPreview.mastery_level_info.name}
@@ -368,7 +469,7 @@ export default function EstudianteDashboard() {
                 ) : (
                   <span className="text-[10px] text-purple-400 dark:text-purple-500">Ver progreso →</span>
                 )}
-              </button>
+              </Link>
             )}
             {enrolledCourses.length === 0 && (
               <button
@@ -421,7 +522,7 @@ export default function EstudianteDashboard() {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {enrolledCourses.map(course => {
+                {enrolledCourses.slice(0, 4).map(course => {
                   const activeStage = courseActiveStages.get(course.id);
                   return (
                     <Link
@@ -568,6 +669,11 @@ export default function EstudianteDashboard() {
               <p className="text-orange-100 text-sm mt-2">
                 {(streak?.current_streak ?? 0) === 1 ? 'día consecutivo' : 'días consecutivos'}
               </p>
+              {selectedCourse && (
+                <p className="text-orange-100/80 text-xs mt-1">
+                  {selectedCourse.name}
+                </p>
+              )}
             </div>
 
             {/* Récord */}
@@ -593,8 +699,8 @@ export default function EstudianteDashboard() {
 
             <button
               onClick={() => navigate(
-                enrolledCourses[0]?.id
-                  ? `/estudiante/bitacora/${enrolledCourses[0].id}`
+                selectedCourse?.id
+                  ? `/estudiante/bitacora/${selectedCourse.id}`
                   : '/estudiante/bitacora'
               )}
               className="w-full mt-4 py-2.5 bg-white/20 hover:bg-white/30 rounded-xl text-sm font-semibold transition-colors"
@@ -607,20 +713,20 @@ export default function EstudianteDashboard() {
           {teamsEnabled && <div className="bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl p-5 shadow-sm">
             <div className="flex items-center gap-2 mb-3">
               <Users className="w-4 h-4 text-purple-600" />
-              <h3 className="font-semibold text-gray-900 dark:text-white text-sm">Mi Sindicato</h3>
+              <h3 className="font-semibold text-gray-900 dark:text-white text-sm">Mi Team</h3>
             </div>
             {syndicate ? (
               <div>
                 <p className="font-bold text-gray-900 dark:text-white mb-3 truncate">{syndicate.name}</p>
                 <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400 mb-3">
-                  <span>XP del Sindicato</span>
+                  <span>XP del Team</span>
                   <span className="font-bold text-purple-700 dark:text-purple-400 flex items-center gap-1">
                     <Zap className="w-3.5 h-3.5" />
                     {syndicate.total_xp}
                   </span>
                 </div>
                 <button
-                  onClick={() => navigate('/estudiante/sindicato')}
+                  onClick={() => navigate(`/estudiante/sindicato?courseId=${teamCourseId || ''}`)}
                   className="w-full px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm transition-colors font-medium"
                 >
                   Ver detalles
@@ -629,13 +735,13 @@ export default function EstudianteDashboard() {
             ) : (
               <div className="text-center py-2">
                 <p className="text-gray-500 dark:text-gray-400 text-xs mb-3">
-                  No perteneces a ningún sindicato
+                  Aún no perteneces a un Team
                 </p>
                 <button
-                  onClick={() => navigate('/estudiante/sindicatos')}
+                  onClick={() => navigate(`/estudiante/sindicatos?courseId=${teamCourseId || ''}`)}
                   className="w-full px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm transition-colors font-medium"
                 >
-                  Unirse a uno
+                  Ver Teams del curso
                 </button>
               </div>
             )}

@@ -79,18 +79,23 @@ async function createAdminUser() {
     console.log('\n⚠️  IMPORTANTE: Cambia la contraseña después del primer login\n');
     console.log('✨ Ahora puedes iniciar sesión en: http://localhost:5173/login\n');
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('\n❌ Error al crear administrador:');
-    
-    if (error.code === 'auth/email-already-in-use') {
+
+    const code = typeof error === 'object' && error !== null && 'code' in error
+      ? error.code
+      : undefined;
+    const message = error instanceof Error ? error.message : String(error);
+
+    if (code === 'auth/email-already-in-use') {
       console.error('El email ya está en uso. El administrador ya existe.');
-    } else if (error.code === 'auth/weak-password') {
+    } else if (code === 'auth/weak-password') {
       console.error('La contraseña es muy débil. Debe tener al menos 6 caracteres.');
-    } else if (error.code === 'auth/invalid-email') {
+    } else if (code === 'auth/invalid-email') {
       console.error('El email no es válido.');
     } else {
-      console.error('Código de error:', error.code);
-      console.error('Mensaje:', error.message);
+      console.error('Código de error:', code);
+      console.error('Mensaje:', message);
     }
     
     process.exit(1);

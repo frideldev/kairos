@@ -10,25 +10,23 @@ import { localDateStr } from '../../utils/dateLocal';
 
 import { DailyMissionService } from '../../services/daily-mission.service';
 import { courseService } from '../../services/course.service';
+import { courseValueService } from '../../services/course-value.service';
 import { stageService } from '../../services/stage.service';
 import { userService } from '../../services/user.service';
 import type {
   DailyMission,
   DailyMissionCompletion,
   CreateDailyMission,
+  DailyMissionAudience,
   DailyMissionType,
   PendingDailyMissionCompletion
 } from '../../types/daily-mission.types';
 import type { Course } from '../../types/course.types';
 import type { Stage } from '../../types/stage.types';
+import type { User } from '../../types/user.types';
+import type { CourseValueSetting } from '../../types/course-value.types';
 
 // ── constants ────────────────────────────────────────────
-const VALUE_TAGS = [
-  'responsabilidad', 'innovacion', 'resiliencia',
-  'proactividad', 'colaboracion', 'perseverancia',
-  'comunicacion', 'creatividad'
-];
-
 const TYPE_LABELS: Record<DailyMissionType, { label: string; icon: React.ReactNode }> = {
   reflection:      { label: 'Reflexión',              icon: <BookOpen size={14} /> },
   rating:          { label: 'Valoración 1-5',          icon: <Star size={14} /> },
@@ -67,6 +65,8 @@ interface MissionFormState {
   options: string[];   // for multiple_choice
   min_words: string;   // for reflection
   value_tag: string;
+  audience_type: DailyMissionAudience;
+  assigned_student_ids: string[];
   stage_id: string;
   day_date: string;
   xp_reward: string;
@@ -76,14 +76,22 @@ interface MissionFormState {
   is_session_linked: boolean;
 }
 
-const emptyForm = (date: string, stages: Stage[]): MissionFormState => ({
+const emptyForm = (
+  date: string,
+  stages: Stage[],
+  valueSettings: CourseValueSetting[] = []
+): MissionFormState => ({
   title: '',
   description: '',
   instructions: '',
   type: 'reflection',
   options: ['', '', '', ''],
   min_words: '30',
-  value_tag: 'responsabilidad',
+  value_tag: valueSettings.find(setting =>
+    setting.value_id === 'responsabilidad' && setting.is_active
+  )?.value_id ?? valueSettings.find(setting => setting.is_active)?.value_id ?? '',
+  audience_type: 'course',
+  assigned_student_ids: [],
   stage_id: stages.find(s => s.is_active)?.id ?? stages[0]?.id ?? '',
   day_date: date,
   xp_reward: '5',
@@ -102,6 +110,8 @@ function missionToForm(m: DailyMission): MissionFormState {
     options: m.options?.length ? [...m.options, ...Array(4).fill('')].slice(0, 4) : ['', '', '', ''],
     min_words: String(m.min_words ?? 30),
     value_tag: m.value_tag,
+    audience_type: m.audience_type ?? 'course',
+    assigned_student_ids: [],
     stage_id: m.stage_id,
     day_date: m.day_date,
     xp_reward: String(m.xp_reward ?? 5),
@@ -149,7 +159,11 @@ export default function BitacoraPanel() {
   const [tab, setTab] = useState<'missions' | 'approvals' | 'responses'>('missions');
   const [course, setCourse] = useState<Course | null>(null);
   const [stages, setStages] = useState<Stage[]>([]);
+  const [courseValueSettings, setCourseValueSettings] = useState<CourseValueSetting[]>([]);
+  const [courseStudents, setCourseStudents] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingAudience, setLoadingAudience] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
   // ── missions tab ─────────────────────────────────────────
@@ -180,20 +194,43 @@ export default function BitacoraPanel() {
     setTimeout(() => setToast(null), 3500);
   };
 
+  const activeCourseValues = courseValueSettings.filter(setting => setting.is_active);
+
   // ── initial load ─────────────────────────────────────────
   useEffect(() => {
     if (!courseId) return;
-    (async () => {
+    let isCurrent = true;
+    const loadConfiguration = async () => {
       setLoading(true);
-      const [courseData, stagesData] = await Promise.all([
-        courseService.getById(courseId),
-        stageService.getByCourseId(courseId),
-      ]);
-      setCourse(courseData);
-      setStages(stagesData);
-      setForm(emptyForm(todayStr(), stagesData));
-      setLoading(false);
-    })();
+      setLoadError('');
+      try {
+        const [courseData, stagesData, valueSettings, studentIds] = await Promise.all([
+          courseService.getById(courseId),
+          stageService.getByCourseId(courseId),
+          courseValueService.getForCourse(courseId),
+          courseService.getEnrolledStudentIds(courseId),
+        ]);
+        const students = await Promise.all(studentIds.map(studentId => userService.getById(studentId)));
+        if (!isCurrent) return;
+        setCourse(courseData);
+        setStages(stagesData);
+        setCourseValueSettings(valueSettings);
+        setCourseStudents(students.filter(
+          (student): student is User =>
+            student !== null && student.role === 'estudiante' && student.is_active !== false
+        ));
+        setForm(emptyForm(todayStr(), stagesData, valueSettings));
+      } catch (error) {
+        console.error('Error loading Bitácora course configuration:', error);
+        if (isCurrent) {
+          setLoadError('No se pudo cargar la configuración del curso. Intenta nuevamente.');
+        }
+      } finally {
+        if (isCurrent) setLoading(false);
+      }
+    };
+    void loadConfiguration();
+    return () => { isCurrent = false; };
   }, [courseId]);
 
   // ── load missions for date ───────────────────────────────
@@ -237,20 +274,43 @@ export default function BitacoraPanel() {
 
   // ── mission form helpers ──────────────────────────────────
   const openCreate = () => {
+    if (activeCourseValues.length === 0) {
+      showToast('err', 'Configura al menos un valor activo para este curso antes de crear misiones.');
+      return;
+    }
     setEditingMission(null);
-    setForm(emptyForm(selectedDate, stages));
+    setForm(emptyForm(selectedDate, stages, courseValueSettings));
     setShowForm(true);
   };
 
   const openEdit = (m: DailyMission) => {
-    setEditingMission(m);
-    setForm(missionToForm(m));
-    setShowForm(true);
+    setLoadingAudience(true);
+    void DailyMissionService.getAssignedStudentIds(m.id)
+      .then(assignedStudentIds => {
+        setEditingMission(m);
+        setForm({
+          ...missionToForm(m),
+          assigned_student_ids: assignedStudentIds.filter(studentId =>
+            courseStudents.some(student => student.id === studentId)
+          )
+        });
+        setShowForm(true);
+      })
+      .catch(error => {
+        console.error('Error loading mission audience:', error);
+        showToast('err', 'No se pudo cargar la asignación de la misión.');
+      })
+      .finally(() => setLoadingAudience(false));
   };
 
   const closeForm = () => { setShowForm(false); setEditingMission(null); };
 
   const buildPayload = (): CreateDailyMission => {
+    const activeSetting = activeCourseValues.find(setting => setting.value_id === form.value_tag);
+    const historicalName = editingMission?.value_tag === form.value_tag
+      ? editingMission.value_name_snapshot
+      : undefined;
+    const valueNameSnapshot = activeSetting?.name_snapshot ?? historicalName;
     const base: CreateDailyMission = {
       course_id: courseId!,
       stage_id: form.stage_id,
@@ -260,6 +320,11 @@ export default function BitacoraPanel() {
       ...(form.instructions.trim() ? { instructions: form.instructions.trim() } : {}),
       type: form.type,
       value_tag: form.value_tag,
+      audience_type: form.audience_type,
+      ...(form.audience_type === 'selected'
+        ? { assigned_student_ids: form.assigned_student_ids }
+        : {}),
+      ...(valueNameSnapshot ? { value_name_snapshot: valueNameSnapshot } : {}),
       day_date: form.day_date,
       xp_reward: parseInt(form.xp_reward, 10) || 5,
       ...(form.xp_bonus_session ? { xp_bonus_session: parseInt(form.xp_bonus_session, 10) } : {}),
@@ -280,6 +345,25 @@ export default function BitacoraPanel() {
     if (!currentUser) return;
     if (!form.title.trim()) { showToast('err', 'El título es obligatorio'); return; }
     if (!form.description.trim()) { showToast('err', 'La descripción es obligatoria'); return; }
+    if (
+      form.audience_type === 'selected' &&
+      (
+        form.assigned_student_ids.length === 0 ||
+        form.assigned_student_ids.some(studentId =>
+          !courseStudents.some(student => student.id === studentId)
+        )
+      )
+    ) {
+      showToast('err', 'Selecciona uno o más estudiantes actualmente matriculados en el curso.');
+      return;
+    }
+    if (
+      !activeCourseValues.some(setting => setting.value_id === form.value_tag) &&
+      editingMission?.value_tag !== form.value_tag
+    ) {
+      showToast('err', 'Selecciona un valor activo configurado para este curso.');
+      return;
+    }
     if (form.type === 'multiple_choice') {
       const filled = form.options.filter(o => o.trim() !== '');
       if (filled.length < 2) { showToast('err', 'Necesitas al menos 2 opciones'); return; }
@@ -341,10 +425,10 @@ export default function BitacoraPanel() {
 
   // ── responses tab handlers ────────────────────────────────────
   const loadMissionResponses = useCallback(async (missionId: string) => {
-    if (missionResponses[missionId] !== undefined) return;
+    if (!courseId || missionResponses[missionId] !== undefined) return;
     setLoadingResponses(prev => new Set(prev).add(missionId));
     try {
-      const completions = await DailyMissionService.getCompletionsByMission(missionId);
+      const completions = await DailyMissionService.getCompletionsByMission(missionId, courseId);
       const enriched = await Promise.all(
         completions.map(async (c) => {
           const user = await userService.getById(c.user_id);
@@ -355,7 +439,7 @@ export default function BitacoraPanel() {
     } finally {
       setLoadingResponses(prev => { const s = new Set(prev); s.delete(missionId); return s; });
     }
-  }, [missionResponses]);
+  }, [courseId, missionResponses]);
 
   const toggleMissionExpand = (missionId: string) => {
     setExpandedMissions(prev => {
@@ -375,6 +459,18 @@ export default function BitacoraPanel() {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-orange-500" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <AlertCircle className="text-red-500" size={32} />
+        <p className="text-sm text-gray-600 dark:text-gray-300">{loadError}</p>
+        <button onClick={() => navigate(-1)} className="text-sm text-orange-600 hover:underline">
+          Volver
+        </button>
       </div>
     );
   }
@@ -431,6 +527,11 @@ export default function BitacoraPanel() {
         {/* ══ MISSIONS TAB ══ */}
         {tab === 'missions' && (
           <div>
+            {activeCourseValues.length === 0 && (
+              <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                Este curso todavía no tiene valores activos configurados. Configúralos en el curso para crear nuevas misiones.
+              </div>
+            )}
             {/* Date navigator */}
             <div className="flex items-center justify-between mb-5">
               <div className="flex items-center gap-2 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2">
@@ -468,6 +569,16 @@ export default function BitacoraPanel() {
               <MissionFormPanel
                 form={form}
                 stages={stages}
+                students={courseStudents}
+                valueSettings={activeCourseValues}
+                legacyValue={editingMission && !activeCourseValues.some(
+                  setting => setting.value_id === editingMission.value_tag
+                ) ? {
+                  id: editingMission.value_tag,
+                  name: editingMission.value_name_snapshot ??
+                    courseValueSettings.find(setting => setting.value_id === editingMission.value_tag)?.name_snapshot ??
+                    editingMission.value_tag
+                } : undefined}
                 editing={!!editingMission}
                 submitting={submitting}
                 onChange={setForm}
@@ -495,6 +606,10 @@ export default function BitacoraPanel() {
                   <MissionCard
                     key={m.id}
                     mission={m}
+                    loadingAudience={loadingAudience}
+                    valueName={m.value_name_snapshot ??
+                      courseValueSettings.find(setting => setting.value_id === m.value_tag)?.name_snapshot ??
+                      m.value_tag}
                     onEdit={() => openEdit(m)}
                     onDeactivate={() => handleDeactivate(m)}
                   />
@@ -631,6 +746,9 @@ export default function BitacoraPanel() {
 interface MissionFormPanelProps {
   form: MissionFormState;
   stages: Stage[];
+  students: User[];
+  valueSettings: CourseValueSetting[];
+  legacyValue?: { id: string; name: string };
   editing: boolean;
   submitting: boolean;
   onChange: (f: MissionFormState) => void;
@@ -638,7 +756,18 @@ interface MissionFormPanelProps {
   onClose: () => void;
 }
 
-function MissionFormPanel({ form, stages, editing, submitting, onChange, onSubmit, onClose }: MissionFormPanelProps) {
+function MissionFormPanel({
+  form,
+  stages,
+  students,
+  valueSettings,
+  legacyValue,
+  editing,
+  submitting,
+  onChange,
+  onSubmit,
+  onClose
+}: MissionFormPanelProps) {
   const set = (patch: Partial<MissionFormState>) => onChange({ ...form, ...patch });
 
   // Shared input class — matches .input-field semantics but slightly smaller
@@ -755,10 +884,67 @@ function MissionFormPanel({ form, stages, editing, submitting, onChange, onSubmi
             onChange={e => set({ value_tag: e.target.value })}
             className={selectCls}
           >
-            {VALUE_TAGS.map(t => (
-              <option key={t} value={t}>{t}</option>
+            {valueSettings.map(setting => (
+              <option key={setting.value_id} value={setting.value_id}>{setting.name_snapshot}</option>
             ))}
+            {legacyValue && (
+              <option value={legacyValue.id}>{legacyValue.name} (histórico)</option>
+            )}
           </select>
+        </div>
+
+        {/* Audience */}
+        <div className="col-span-2">
+          <label className={labelCls}>Destinatarios</label>
+          <div className="space-y-2 rounded-xl border border-gray-200 dark:border-white/10 p-3">
+            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+              <input
+                type="radio"
+                name="daily-mission-audience"
+                checked={form.audience_type === 'course'}
+                onChange={() => set({
+                  audience_type: 'course',
+                  assigned_student_ids: []
+                })}
+                className="accent-orange-500"
+              />
+              Todo el curso
+            </label>
+            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+              <input
+                type="radio"
+                name="daily-mission-audience"
+                checked={form.audience_type === 'selected'}
+                onChange={() => set({ audience_type: 'selected' })}
+                className="accent-orange-500"
+              />
+              Estudiantes seleccionados
+            </label>
+            {form.audience_type === 'selected' && (
+              <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-100 dark:border-white/10">
+                {students.length === 0 ? (
+                  <p className="p-3 text-xs text-gray-500">No hay estudiantes matriculados disponibles.</p>
+                ) : students.map(student => (
+                  <label
+                    key={student.id}
+                    className="flex items-center gap-2 border-b border-gray-100 dark:border-white/5 px-3 py-2 text-sm last:border-0"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.assigned_student_ids.includes(student.id)}
+                      onChange={event => set({
+                        assigned_student_ids: event.target.checked
+                          ? [...new Set([...form.assigned_student_ids, student.id])]
+                          : form.assigned_student_ids.filter(id => id !== student.id)
+                      })}
+                      className="accent-orange-500"
+                    />
+                    <span className="text-gray-800 dark:text-gray-200">{student.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Min words (only reflection) */}
@@ -951,11 +1137,19 @@ function MissionFormPanel({ form, stages, editing, submitting, onChange, onSubmi
 // ══════════════════════════════════════════════════════════
 interface MissionCardProps {
   mission: DailyMission;
+  loadingAudience: boolean;
+  valueName: string;
   onEdit: () => void;
   onDeactivate: () => void;
 }
 
-function MissionCard({ mission, onEdit, onDeactivate }: MissionCardProps) {
+function MissionCard({
+  mission,
+  loadingAudience,
+  valueName,
+  onEdit,
+  onDeactivate
+}: MissionCardProps) {
   const typeInfo = TYPE_LABELS[mission.type];
   return (
     <div className="bg-white dark:bg-white/5 rounded-xl border border-gray-200 dark:border-white/10 p-4 hover:border-orange-200 transition-colors">
@@ -964,7 +1158,7 @@ function MissionCard({ mission, onEdit, onDeactivate }: MissionCardProps) {
           <div className="flex items-center gap-2 flex-wrap mb-1">
             <span className="font-bold text-gray-900 text-sm">{mission.title}</span>
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${VALUE_COLORS[mission.value_tag] ?? 'bg-gray-100 text-gray-600'}`}>
-              {mission.value_tag}
+              {valueName}
             </span>
             <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 dark:text-gray-400">
               {typeInfo.icon} {typeInfo.label}
@@ -985,7 +1179,8 @@ function MissionCard({ mission, onEdit, onDeactivate }: MissionCardProps) {
         <div className="flex gap-1 shrink-0">
           <button
             onClick={onEdit}
-            className="p-2 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700"
+            disabled={loadingAudience}
+            className="p-2 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 disabled:opacity-50"
             title="Editar"
           >
             <Edit2 size={15} />
@@ -1020,7 +1215,7 @@ function ApprovalCard({ completion: p, onApprove, onReject }: ApprovalCardProps)
           <p className="font-bold text-gray-900 text-sm">{p.student_display_name}</p>
           <p className="text-xs text-gray-500 mt-0.5">
             <span className={`mr-1 px-2 py-0.5 rounded-full text-xs font-medium ${VALUE_COLORS[p.mission_value_tag] ?? 'bg-gray-100 text-gray-600'}`}>
-              {p.mission_value_tag}
+              {p.mission_value_name ?? p.mission_value_tag}
             </span>
             {p.mission_title}
           </p>
@@ -1124,7 +1319,7 @@ function MissionResponseAccordion({ mission, expanded, loading, responses, onTog
         <div className="flex items-center gap-2 flex-wrap min-w-0">
           <span className="font-bold text-gray-900 dark:text-white text-sm truncate">{mission.title}</span>
           <span className={`text-xs px-2 py-0.5 rounded-full font-medium shrink-0 ${VALUE_COLORS[mission.value_tag] ?? 'bg-gray-100 text-gray-600'}`}>
-            {mission.value_tag}
+            {mission.value_name_snapshot ?? mission.value_tag}
           </span>
           <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 dark:text-gray-400 shrink-0">
             {typeInfo.icon} {typeInfo.label}

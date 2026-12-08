@@ -162,6 +162,13 @@ export default function InvitationAccept() {
           </div>
         ) : (
           <>
+          <aside className="mb-5 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">
+            <p className="font-semibold">Debes iniciar sesión para aceptar esta invitación.</p>
+            <p className="mt-1">
+              Usa el mismo correo al que fue enviada. Si aún no tienes cuenta, marca «Aún no tengo una cuenta» para crearla.
+              Si ingresas con Google, después pulsa «Aceptar» para completar tu acceso al curso y sus misiones.
+            </p>
+          </aside>
           <form onSubmit={handleAuthenticate} className="space-y-4">
             <label className="block">
               <span className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Correo de la invitación</span>

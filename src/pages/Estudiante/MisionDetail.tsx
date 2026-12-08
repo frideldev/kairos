@@ -23,6 +23,7 @@ import { missionService } from '../../services/mission.service';
 import { taskService } from '../../services/task.service';
 import { progressService } from '../../services/progress.service';
 import type { ResponsabilidadCtx } from '../../services/progress.service';
+import { courseTeamMembershipService } from '../../services/course-team-membership.service';
 import { courseService } from '../../services/course.service';
 import { badgeService } from '../../services/badge.service';
 import { stageService } from '../../services/stage.service';
@@ -53,6 +54,7 @@ export default function EstudianteMisionDetail() {
   const [stage, setStage] = useState<Stage | null>(null);
   const [tasks, setTasks] = useState<TaskWithProgress[]>([]);
   const [completingTask, setCompletingTask] = useState<string | null>(null);
+  const [courseTeamId, setCourseTeamId] = useState<string | null>(null);
 
   useEffect(() => {
     if (id && currentUser) {
@@ -68,7 +70,7 @@ export default function EstudianteMisionDetail() {
       setLoading(true);
 
       // Load mission — caché 5 min (definición estática; el progreso se carga por separado sin caché)
-      const missionData = await cachedFetch(`mission_${id}`, CACHE_TTL.CONTENT, () => missionService.getById(id));
+      const missionData = await missionService.getForStudent(id, currentUser.uid);
       if (!missionData) {
         navigate('/estudiante/misiones');
         return;
@@ -82,6 +84,10 @@ export default function EstudianteMisionDetail() {
       }
       
       setMission(missionData);
+      const teamMembership = missionData.syndicate_xp
+        ? await courseTeamMembershipService.getForStudent(currentUser.uid, missionData.course_id)
+        : null;
+      setCourseTeamId(teamMembership?.syndicate_id || null);
 
       // Load course — caché 5 min
       const courseData = await cachedFetch(`course_${missionData.course_id}`, CACHE_TTL.CONTENT, () => courseService.getById(missionData.course_id));
@@ -95,14 +101,19 @@ export default function EstudianteMisionDetail() {
         setStage(null);
       }
 
-      // Load tasks — caché 5 min (definiciones estáticas; el progreso es siempre fresco)
-      const missionTasks = await cachedFetch(`tasks_mission_${id}`, CACHE_TTL.CONTENT, () => taskService.getByMissionId(id));
-      
       // Load student progress - ✅ SEGURO: Filtrar solo propio progreso — SIN CACHÉ (aprobaciones en tiempo real)
       const studentProgress = await progressService.getAll([
         where('user_id', '==', currentUser.uid),
         where('mission_id', '==', id)
       ]);
+
+      const missionTasks = await taskService.getVisibleForStudent(
+        id,
+        missionData.course_id,
+        currentUser.uid,
+        studentProgress.map(progress => progress.task_id),
+        missionData.student_can_submit !== false
+      );
 
       // Enrich tasks with progress
       const tasksWithProgress: TaskWithProgress[] = missionTasks.map(task => {
@@ -119,7 +130,9 @@ export default function EstudianteMisionDetail() {
         // 2. Está rechazada (puede reintentar)
         // Y además debe estar activa
         const canComplete = (!taskProgress?.completed_at || taskProgress?.approval_status === 'rejected') 
-          && task.is_active;
+          && task.is_active
+          && task.student_can_submit !== false
+          && missionData.student_can_submit !== false;
 
         return {
           ...task,
@@ -233,6 +246,11 @@ export default function EstudianteMisionDetail() {
 
       const task = tasks.find(t => t.id === taskId);
       if (!task) return;
+      const teamMembership = mission.syndicate_xp
+        ? await courseTeamMembershipService.getForStudent(currentUser.uid, mission.course_id)
+        : null;
+      const teamId = teamMembership?.syndicate_id || null;
+      setCourseTeamId(teamId);
 
       // Check if progress already exists
       const existingProgress = task.progress;
@@ -258,7 +276,7 @@ export default function EstudianteMisionDetail() {
             existingProgress.id,
             currentUser.uid,
             task.xp_value,
-            userProfile.syndicate_id || null,
+            teamId,
             !!mission.syndicate_xp,
             mission.end_time ? {
               missionId: mission.id,
@@ -299,7 +317,7 @@ export default function EstudianteMisionDetail() {
             progressId,
             currentUser.uid,
             task.xp_value,
-            userProfile.syndicate_id || null,
+            teamId,
             !!mission.syndicate_xp,
             mission.end_time ? {
               missionId: mission.id,
@@ -590,7 +608,7 @@ export default function EstudianteMisionDetail() {
                 <div className="bg-linear-to-br from-purple-50 to-purple-100 dark:from-purple-900/30 dark:to-purple-800/20 border border-purple-200 dark:border-purple-800/30 rounded-lg p-4">
                   <div className="flex items-center gap-2 mb-2">
                     <Users className="w-4 h-4 text-purple-600" />
-                    <span className="text-gray-600 dark:text-gray-400 text-sm font-medium">XP Sindicato</span>
+                    <span className="text-gray-600 dark:text-gray-400 text-sm font-medium">XP Team</span>
                   </div>
                   <p className="text-purple-700 font-bold text-xl">+{mission.syndicate_xp}</p>
                 </div>
@@ -782,12 +800,12 @@ export default function EstudianteMisionDetail() {
                 <span className="text-gray-900 dark:text-white font-bold text-2xl">{xpStats.total}</span>
               </div>
               
-              {mission.syndicate_xp && userProfile?.syndicate_id && (
+              {mission.syndicate_xp && courseTeamId && (
                 <div className="pt-3 border-t border-yellow-300">
                   <div className="flex items-center justify-between">
                     <span className="text-gray-600 flex items-center gap-2 font-medium">
                       <Users className="w-4 h-4" />
-                      Bonus Sindicato
+                      Bonus Team
                     </span>
                     <span className="text-purple-600 font-bold text-xl">
                       +{mission.syndicate_xp}

@@ -10,7 +10,8 @@ import {
   Trophy,
   BookOpen,
   AlertCircle,
-  Lock
+  Lock,
+  Gamepad2
 } from 'lucide-react';
 import { AuthContext } from '../../contexts/AuthContext';
 import { courseService } from '../../services/course.service';
@@ -23,6 +24,7 @@ import { where } from 'firebase/firestore';
 import type { Course } from '../../types/course.types';
 import type { Mission } from '../../types/mission.types';
 import type { User } from '../../types/user.types';
+import { isCourseModuleEnabled } from '../../constants/courseModules';
 
 interface MissionWithProgress extends Mission {
   isCompleted?: boolean;
@@ -285,6 +287,20 @@ export default function CursoDetail() {
           </div>
         </div>
       </div>
+
+      {isEnrolled && isCourseModuleEnabled(course.modules, 'gaming') && (
+        <button
+          type="button"
+          onClick={() => navigate(`/estudiante/cursos/${course.id}/gaming`)}
+          className="flex w-full items-center gap-4 rounded-xl border border-indigo-200 bg-indigo-50 p-5 text-left hover:bg-indigo-100"
+        >
+          <Gamepad2 className="h-7 w-7 text-indigo-700" />
+          <span>
+            <span className="block font-semibold text-indigo-900">Kairos Gaming</span>
+            <span className="mt-1 block text-sm text-indigo-700">Entrega y revisa auditorías competitivas de tu Team.</span>
+          </span>
+        </button>
+      )}
 
       {/* Missions Section - Solo visible si está inscrito */}
       {isEnrolled ? (

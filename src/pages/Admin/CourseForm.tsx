@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Save, Users, Globe } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
 import { courseService } from '../../services/course.service';
 import { userService } from '../../services/user.service';
 import { worldService } from '../../services/world.service';
@@ -8,28 +9,48 @@ import { worldMembershipService } from '../../services/world-membership.service'
 import type { User } from '../../types/user.types';
 import type { World } from '../../types/world.types';
 import CourseModuleSettings from '../../components/Courses/CourseModuleSettings';
+import CourseValueSettingsEditor from '../../components/Courses/CourseValueSettingsEditor';
 import { DEFAULT_COURSE_MODULES, normalizeCourseModules } from '../../constants/courseModules';
+import { courseValueService } from '../../services/course-value.service';
+import type { CourseValueSettingDraft } from '../../types/course-value.types';
+import { DEFAULT_PROACTIVITY_WEIGHTS } from '../../utils/entrepreneurship-thermometer';
 
 export default function AdminCourseForm() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const { userProfile } = useAuth();
   const isEditing = !!id;
 
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
   const [dataError, setDataError] = useState('');
+  const [valueSettings, setValueSettings] = useState<CourseValueSettingDraft[]>([]);
+  const [streakValueId, setStreakValueId] = useState('responsabilidad');
+  const [rankingValueId, setRankingValueId] = useState('');
+  const [valueSettingsReady, setValueSettingsReady] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     description: '',
     world_id: '',
     docente_id: '',
     is_active: true,
-    modules: DEFAULT_COURSE_MODULES
+    modules: DEFAULT_COURSE_MODULES,
+    thermometer_proactivity_weights: DEFAULT_PROACTIVITY_WEIGHTS
   });
 
   const [worlds, setWorlds] = useState<World[]>([]);
   const [allDocentes, setAllDocentes] = useState<User[]>([]);
   const [filteredDocentes, setFilteredDocentes] = useState<User[]>([]);
+  const showEntrepreneurshipThermometer = worlds.some(
+    world => world.id === formData.world_id && world.category === 'emprendimiento'
+  );
+
+  const handleValueSettingsChange = useCallback((settings: CourseValueSettingDraft[]) => {
+    setValueSettings(settings);
+  }, []);
+  const handleValueSettingsReady = useCallback((ready: boolean) => {
+    setValueSettingsReady(ready);
+  }, []);
 
   useEffect(() => {
     loadInitialData();
@@ -90,14 +111,22 @@ export default function AdminCourseForm() {
       if (id) {
         const course = await courseService.getById(id);
         if (course) {
+          const courseWorld = worldsData.find(world => world.id === course.world_id);
+          if (courseWorld && !activeWorlds.some(world => world.id === courseWorld.id)) {
+            setWorlds([...activeWorlds, courseWorld]);
+          }
           setFormData({
             name: course.name,
             description: course.description || '',
             world_id: course.world_id,
             docente_id: course.docente_id,
             is_active: course.is_active,
-            modules: normalizeCourseModules(course.modules)
+            modules: normalizeCourseModules(course.modules),
+            thermometer_proactivity_weights: course.thermometer_proactivity_weights ??
+              DEFAULT_PROACTIVITY_WEIGHTS
           });
+          setStreakValueId(course.streak_value_id ?? 'responsabilidad');
+          setRankingValueId(course.ranking_value_id ?? '');
         } else {
           alert('Curso no encontrado');
           navigate('/admin/cursos');
@@ -128,7 +157,23 @@ export default function AdminCourseForm() {
       alert('Debes seleccionar un Docente');
       return;
     }
+    if (!userProfile?.id) {
+      alert('No se pudo identificar al administrador autenticado.');
+      return;
+    }
+    if (!valueSettingsReady) {
+      alert('Espera a que se cargue el catálogo de valores del curso.');
+      return;
+    }
+    const weights = formData.thermometer_proactivity_weights;
+    if (showEntrepreneurshipThermometer &&
+      weights.resilience + weights.initiative + weights.companionship !== 100
+    ) {
+      alert('Los pesos de Proactividad Disciplinada deben sumar 100%.');
+      return;
+    }
 
+    let courseRecordSaved = false;
     try {
       setLoading(true);
 
@@ -142,25 +187,54 @@ export default function AdminCourseForm() {
           // @ts-expect-error - Allow updating docente_id from admin
           docente_id: formData.docente_id,
           world_id: formData.world_id,
-          modules: formData.modules
+          modules: formData.modules,
+          thermometer_proactivity_weights: formData.thermometer_proactivity_weights
         });
+        courseRecordSaved = true;
+        await courseValueService.saveForCourse(
+          id,
+          valueSettings,
+          userProfile.id,
+          formData.modules.qrAttendance,
+          streakValueId,
+          rankingValueId
+        );
         alert('Curso actualizado exitosamente');
       } else {
-        await courseService.create({
+        const newCourseId = await courseService.create({
           world_id: formData.world_id,
           docente_id: formData.docente_id,
           name: formData.name,
           description: formData.description,
           is_active: formData.is_active,
-          modules: formData.modules
+          modules: formData.modules,
+          thermometer_proactivity_weights: formData.thermometer_proactivity_weights
         });
+        courseRecordSaved = true;
+        try {
+          await courseValueService.saveForCourse(
+            newCourseId,
+            valueSettings,
+            userProfile.id,
+            formData.modules.qrAttendance,
+            streakValueId,
+            rankingValueId
+          );
+        } catch (settingsError) {
+          console.error('Error saving new course value settings:', settingsError);
+          alert('El curso se creó, pero no se pudo guardar su configuración de valores. Completa el ajuste desde la pantalla de edición.');
+          navigate(`/admin/cursos/${newCourseId}/edit`);
+          return;
+        }
         alert('Curso creado exitosamente');
       }
 
       navigate('/admin/cursos');
     } catch (error) {
       console.error('Error saving course:', error);
-      alert('Error al guardar el curso');
+      alert(courseRecordSaved
+        ? 'El curso se guardó, pero no se pudo guardar la configuración de valores. Revisa el catálogo e inténtalo de nuevo.'
+        : 'Error al guardar el curso');
     } finally {
       setLoading(false);
     }
@@ -286,7 +360,30 @@ export default function AdminCourseForm() {
 
         <CourseModuleSettings
           value={formData.modules}
-          onChange={modules => setFormData({ ...formData, modules })}
+          onChange={modules => {
+            setFormData(previous => ({ ...previous, modules }));
+            setValueSettings(previous => previous.map(setting =>
+              setting.value_id === 'puntualidad'
+                ? { ...setting, is_active: modules.qrAttendance }
+                : setting
+            ));
+          }}
+        />
+        <CourseValueSettingsEditor
+          courseId={id}
+          modules={formData.modules}
+          streakValueId={streakValueId}
+          rankingValueId={rankingValueId}
+          proactivityWeights={formData.thermometer_proactivity_weights}
+          showEntrepreneurshipThermometer={showEntrepreneurshipThermometer}
+          onChange={handleValueSettingsChange}
+          onStreakValueIdChange={setStreakValueId}
+          onRankingValueIdChange={setRankingValueId}
+          onProactivityWeightsChange={weights => setFormData(previous => ({
+            ...previous,
+            thermometer_proactivity_weights: weights
+          }))}
+          onReadyChange={handleValueSettingsReady}
         />
 
         {/* Active Status */}
@@ -319,7 +416,7 @@ export default function AdminCourseForm() {
           </button>
           <button
             type="submit"
-            disabled={loading || !formData.world_id || !formData.docente_id}
+            disabled={loading || !formData.world_id || !formData.docente_id || !valueSettingsReady}
             className="flex items-center space-x-2 bg-primary-500 text-white px-6 py-2 rounded-lg hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             <Save className="w-4 h-4" />

@@ -16,6 +16,7 @@ import { missionService } from '../../services/mission.service';
 import { taskService } from '../../services/task.service';
 import { courseService } from '../../services/course.service';
 import { userService } from '../../services/user.service';
+import { courseMembershipService } from '../../services/course-membership.service';
 import { stageService } from '../../services/stage.service';
 import { useAuth } from '../../hooks/useAuth';
 import type { CreateMission } from '../../types/mission.types';
@@ -74,7 +75,6 @@ export default function MissionForm() {
     if (isEditing && id) {
       loadMissionData(id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courseId, id, isEditing]);
 
   const loadCourseData = async (cId: string) => {
@@ -86,12 +86,17 @@ export default function MissionForm() {
       const stages = await stageService.getByCourseIdWithStatus(cId);
       setCourseStages(stages);
       
-      // TODO: Load enrolled students when enrollments are implemented
-      // For now, load all students from the world
-      if (courseData && userProfile?.world_id) {
-        const allUsers = await userService.getByWorldId(userProfile.world_id);
-        const studentsList = allUsers.filter(u => u.role === 'estudiante');
-        setStudents(studentsList);
+      if (courseData) {
+        const memberships = await courseMembershipService.getActiveForCourse(cId);
+        const enrolledStudents = await Promise.all(
+          memberships.map(membership => userService.getById(membership.user_id))
+        );
+        setStudents(enrolledStudents.filter(
+          (student): student is User =>
+            student !== null &&
+            student.role === 'estudiante' &&
+            student.is_active
+        ));
       }
     } catch (error) {
       console.error('Error loading course:', error);
@@ -116,13 +121,24 @@ export default function MissionForm() {
           requires_approval: mission.requires_approval || false
         });
         setSelectedStageId(mission.stage_id ?? '');
+        const assignedStudentIds = mission.audience_type === 'selected'
+          ? await missionService.getAssignedStudentIds(missionId)
+          : [];
+        setAssignToAll((mission.audience_type ?? 'course') === 'course');
+        setSelectedStudents(assignedStudentIds);
         
         // Load tasks
-        const missionTasks = await taskService.getByMissionId(missionId);
-        setTasks(missionTasks.map(t => ({
-          ...t,
-          tempId: t.id
+        const missionTasks = (await taskService.getByMissionId(missionId))
+          .filter(task => task.is_active !== false);
+        const taskForms = await Promise.all(missionTasks.map(async task => ({
+          ...task,
+          audience_type: task.audience_type ?? 'inherit',
+          assigned_student_ids: task.audience_type === 'selected'
+            ? await taskService.getAssignedStudentIds(task.id)
+            : [],
+          tempId: task.id
         })));
+        setTasks(taskForms);
       }
     } catch (error) {
       console.error('Error loading mission:', error);
@@ -140,7 +156,9 @@ export default function MissionForm() {
         description: '',
         xp_value: 10,
         order: tasks.length,
-        is_active: true
+        is_active: true,
+        audience_type: 'inherit',
+        assigned_student_ids: []
       }
     ]);
   };
@@ -149,7 +167,11 @@ export default function MissionForm() {
     setTasks(tasks.filter((_, i) => i !== index));
   };
 
-  const updateTask = (index: number, field: keyof TaskForm, value: string | number | boolean) => {
+  const updateTask = (
+    index: number,
+    field: keyof TaskForm,
+    value: string | number | boolean | string[]
+  ) => {
     const newTasks = [...tasks];
     newTasks[index] = { ...newTasks[index], [field]: value };
     setTasks(newTasks);
@@ -189,8 +211,45 @@ export default function MissionForm() {
             alert(`La tarea ${i + 1} necesita un título`);
             return false;
           }
+          if (
+            tasks[i].audience_type === 'selected' &&
+            !tasks[i].assigned_student_ids?.length
+          ) {
+            alert(`Selecciona al menos un estudiante para la tarea ${i + 1}`);
+            return false;
+          }
         }
         return true;
+
+      case 4: {
+        if (!assignToAll && selectedStudents.length === 0) {
+          alert('Selecciona al menos un estudiante para esta misión');
+          return false;
+        }
+        if (!assignToAll) {
+          const enrolledIds = new Set(students.map(student => student.id));
+          if (selectedStudents.some(studentId => !enrolledIds.has(studentId))) {
+            alert('La selección incluye estudiantes que ya no están matriculados en el curso');
+            return false;
+          }
+          if (tasks.some(task =>
+            task.audience_type === 'selected' &&
+            task.assigned_student_ids?.some(studentId => !selectedStudents.includes(studentId))
+          )) {
+            alert('Cada tarea restringida debe dirigirse a estudiantes incluidos en la audiencia de la misión');
+            return false;
+          }
+        }
+        const enrolledIds = new Set(students.map(student => student.id));
+        if (tasks.some(task =>
+          task.audience_type === 'selected' &&
+          task.assigned_student_ids?.some(studentId => !enrolledIds.has(studentId))
+        )) {
+          alert('La selección de una tarea incluye estudiantes que ya no están matriculados en el curso');
+          return false;
+        }
+        return true;
+      }
         
       default:
         return true;
@@ -212,6 +271,7 @@ export default function MissionForm() {
       alert('Error: Información del curso no disponible');
       return;
     }
+    if (!validateStep(3) || !validateStep(4)) return;
 
     try {
       setLoading(true);
@@ -219,6 +279,8 @@ export default function MissionForm() {
       const missionData: CreateMission = {
         world_id: userProfile.world_id,
         course_id: courseId,
+        audience_type: assignToAll ? 'course' : 'selected',
+        assigned_student_ids: assignToAll ? [] : selectedStudents,
         stage_id: selectedStageId || null,
         title: basicInfo.title,
         description: basicInfo.description,
@@ -234,20 +296,30 @@ export default function MissionForm() {
       let missionId: string;
       
       if (isEditing && id) {
-        await missionService.update(id, missionData);
+        await missionService.update(id, missionData, true);
         missionId = id;
         
         // ⚠️ IMPORTANTE: Actualizar tareas existentes en lugar de borrarlas
         // para preservar el progreso de los estudiantes
-        const existingTasks = await taskService.getByMissionId(id);
+        const existingTasks = (await taskService.getByMissionId(id))
+          .filter(task => task.is_active !== false);
         
         // Mapear tareas existentes por su orden para mantener la relación
         const existingTasksMap = new Map(existingTasks.map(t => [t.order, t]));
         
         // Actualizar o crear tareas según corresponda
+        const tasksToPublish: Array<{
+          taskId: string;
+          audienceType: 'inherit' | 'selected';
+          assignedStudentIds: string[];
+        }> = [];
         for (let i = 0; i < tasks.length; i++) {
           const task = tasks[i];
           const existingTask = existingTasksMap.get(i);
+          const audienceType = task.audience_type ?? 'inherit';
+          const assignedStudentIds = audienceType === 'selected'
+            ? task.assigned_student_ids ?? []
+            : [];
           
           if (existingTask) {
             // Actualizar tarea existente (mantiene el mismo ID y progreso)
@@ -256,44 +328,82 @@ export default function MissionForm() {
               description: task.description,
               xp_value: task.xp_value,
               order: i,
-              is_active: true
+              is_active: true,
+              audience_type: audienceType,
+              assigned_student_ids: assignedStudentIds
+            }, true);
+            tasksToPublish.push({
+              taskId: existingTask.id,
+              audienceType,
+              assignedStudentIds
             });
             existingTasksMap.delete(i); // Marcar como procesada
           } else {
             // Crear nueva tarea (no existía antes)
-            await taskService.create({
+            const taskId = await taskService.create({
               mission_id: missionId,
               title: task.title,
               description: task.description,
               xp_value: task.xp_value,
               order: i,
-              is_active: true
-            });
+              is_active: true,
+              audience_type: audienceType,
+              assigned_student_ids: assignedStudentIds
+            }, true);
+            tasksToPublish.push({ taskId, audienceType, assignedStudentIds });
           }
         }
         
         // Eliminar tareas que ya no existen (si había más tareas antes)
-        for (const [_, oldTask] of existingTasksMap) {
-          await taskService.delete(oldTask.id);
+        for (const oldTask of existingTasksMap.values()) {
+          await taskService.archive(oldTask.id);
+        }
+
+        for (const assignment of tasksToPublish) {
+          await taskService.publishAudience(
+            assignment.taskId,
+            missionId,
+            courseId,
+            assignment.audienceType,
+            assignment.assignedStudentIds
+          );
         }
       } else {
-        missionId = await missionService.create(missionData);
+        missionId = await missionService.create(missionData, true);
         
         // Create tasks para nueva misión
         for (let i = 0; i < tasks.length; i++) {
           const task = tasks[i];
-          await taskService.create({
+          const audienceType = task.audience_type ?? 'inherit';
+          const assignedStudentIds = audienceType === 'selected'
+            ? task.assigned_student_ids ?? []
+            : [];
+          const taskId = await taskService.create({
             mission_id: missionId,
             title: task.title,
             description: task.description,
             xp_value: task.xp_value,
             order: i,
-            is_active: true
-          });
+            is_active: true,
+            audience_type: audienceType,
+            assigned_student_ids: assignedStudentIds
+          }, true);
+          await taskService.publishAudience(
+            taskId,
+            missionId,
+            courseId,
+            audienceType,
+            assignedStudentIds
+          );
         }
       }
-      
-      // TODO: Handle student assignments when progress system is implemented
+
+      await missionService.publishAudience(
+        missionId,
+        courseId,
+        missionData.audience_type!,
+        missionData.assigned_student_ids!
+      );
       
       navigate(`/docente/cursos/${courseId}`);
     } catch (error) {
@@ -500,7 +610,7 @@ export default function MissionForm() {
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                XP para Sindicato (opcional)
+                XP para Team (opcional)
               </label>
               <input
                 type="number"
@@ -511,7 +621,7 @@ export default function MissionForm() {
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               />
               <p className="text-sm text-gray-500 mt-1">
-                Si es mayor a 0, el XP se compartirá con el sindicato del estudiante
+                Si es mayor a 0, el XP se compartirá con el Team del estudiante en este curso
               </p>
             </div>
 
@@ -634,6 +744,56 @@ export default function MissionForm() {
                         onChange={(e) => updateTask(index, 'xp_value', parseInt(e.target.value) || 0)}
                         className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                       />
+                    </div>
+
+                    <div className="space-y-3 rounded-lg bg-gray-50 p-4">
+                      <label className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          checked={task.audience_type === 'selected'}
+                          onChange={event => updateTask(
+                            index,
+                            'audience_type',
+                            event.target.checked ? 'selected' : 'inherit'
+                          )}
+                          className="mt-1 h-4 w-4 rounded border-gray-300 text-primary-600"
+                        />
+                        <span>
+                          <span className="block text-sm font-medium text-gray-700">
+                            Restringir esta tarea a algunos estudiantes
+                          </span>
+                          <span className="text-sm text-gray-500">
+                            La tarea nunca ampliará la audiencia de la misión.
+                          </span>
+                        </span>
+                      </label>
+                      {task.audience_type === 'selected' && (
+                        <div className="max-h-48 overflow-y-auto rounded border border-gray-200 bg-white">
+                          {students.map(student => (
+                            <label
+                              key={student.id}
+                              className="flex items-center gap-3 border-b border-gray-100 p-3 last:border-0"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={task.assigned_student_ids?.includes(student.id) ?? false}
+                                onChange={event => {
+                                  const current = task.assigned_student_ids ?? [];
+                                  updateTask(
+                                    index,
+                                    'assigned_student_ids',
+                                    event.target.checked
+                                      ? [...current, student.id]
+                                      : current.filter(id => id !== student.id)
+                                  );
+                                }}
+                                className="h-4 w-4 rounded border-gray-300 text-primary-600"
+                              />
+                              <span className="text-sm text-gray-700">{student.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -771,7 +931,7 @@ export default function MissionForm() {
                   </span>
                   {config.syndicate_xp > 0 && (
                     <span className="px-3 py-1 bg-orange-100 text-orange-700 rounded-full text-sm">
-                      {config.syndicate_xp} XP Sindicato
+                      {config.syndicate_xp} XP Team
                     </span>
                   )}
                   {config.is_secret && (

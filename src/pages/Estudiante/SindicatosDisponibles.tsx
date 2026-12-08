@@ -1,418 +1,441 @@
-import { useState, useEffect, useContext } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Users, Shield, Trophy, Search, Code, UserPlus, Star, TrendingUp, AlertCircle } from 'lucide-react';
+import { useContext, useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  AlertCircle,
+  ArrowRight,
+  BookOpen,
+  Check,
+  Clock3,
+  Search,
+  Trophy,
+  Users,
+  X
+} from 'lucide-react';
 import { AuthContext } from '../../contexts/AuthContext';
+import { courseTeamMembershipService } from '../../services/course-team-membership.service';
+import { courseService } from '../../services/course.service';
+import { enrollmentService } from '../../services/enrollment.service';
 import { syndicateService } from '../../services/syndicate.service';
 import { userService } from '../../services/user.service';
-import { where } from 'firebase/firestore';
-import type { SyndicateWithMembers } from '../../types/syndicate.types';
+import { isCourseModuleEnabled } from '../../constants/courseModules';
+import type { Course } from '../../types/course.types';
+import type { Syndicate } from '../../types/syndicate.types';
+import type { CourseTeamMembership, TeamMembershipRequest } from '../../types/team.types';
+import type { User } from '../../types/user.types';
 
 export default function SindicatosDisponibles() {
   const authContext = useContext(AuthContext);
-  const user = authContext?.userProfile;
+  if (!authContext) throw new Error('AuthContext required');
+  const { user: currentUser } = authContext;
   const navigate = useNavigate();
-  const [syndicates, setSyndicates] = useState<SyndicateWithMembers[]>([]);
-  const [filteredSyndicates, setFilteredSyndicates] = useState<SyndicateWithMembers[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedCourseId = searchParams.get('courseId');
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [selectedCourseId, setSelectedCourseId] = useState('');
+  const [teams, setTeams] = useState<Syndicate[]>([]);
+  const [currentMembership, setCurrentMembership] = useState<CourseTeamMembership | null>(null);
+  const [currentRequest, setCurrentRequest] = useState<TeamMembershipRequest | null>(null);
+  const [classmates, setClassmates] = useState<User[]>([]);
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [inviteCode, setInviteCode] = useState('');
-  const [showJoinModal, setShowJoinModal] = useState(false);
-  const [joining, setJoining] = useState(false);
+  const [loadingCourses, setLoadingCourses] = useState(true);
+  const [loadingTeams, setLoadingTeams] = useState(false);
+  const [processingTeamId, setProcessingTeamId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    if (user?.syndicate_id) {
-      navigate('/estudiante/sindicato');
-    } else {
-      loadSyndicates();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, navigate]);
-
-  const loadSyndicates = async () => {
-    if (!user?.world_id) return;
-
-    try {
-      setLoading(true);
-      // Obtener sindicatos del world
-      const syndicatesData = await syndicateService.getByWorldId(user.world_id);
-      
-      // Obtener miembros para cada sindicato
-      const syndicatesWithMembers = await Promise.all(
-        syndicatesData.map(async (syndicate) => {
-          const members = await userService.getAll([
-            where('syndicate_id', '==', syndicate.id)
-          ]);
-          
-          return {
-            ...syndicate,
-            members: members.map(m => ({ id: m.id, name: m.name, xp_total: m.xp_total || 0 })),
-            member_count: members.length
-          };
-        })
-      );
-
-      // Ordenar por XP total
-      syndicatesWithMembers.sort((a, b) => b.total_xp - a.total_xp);
-      
-      // Agregar ranking
-      const withRanking = syndicatesWithMembers.map((s, index) => ({
-        ...s,
-        rank: index + 1
-      }));
-
-      setSyndicates(withRanking);
-      setFilteredSyndicates(withRanking);
-    } catch (error) {
-      console.error('Error loading syndicates:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSearch = (value: string) => {
-    setSearchTerm(value);
-    if (!value.trim()) {
-      setFilteredSyndicates(syndicates);
-    } else {
-      const filtered = syndicates.filter(s => 
-        s.name.toLowerCase().includes(value.toLowerCase())
-      );
-      setFilteredSyndicates(filtered);
-    }
-  };
-
-  const handleJoinWithCode = async () => {
-    if (!inviteCode.trim() || !user?.id) return;
-
-    try {
-      setJoining(true);
-      setError('');
-
-      // Buscar sindicato por código
-      const syndicate = await syndicateService.getByInviteCode(inviteCode.toUpperCase());
-      
-      if (!syndicate) {
-        setError('Código de invitación inválido');
+    let active = true;
+    const loadCourses = async () => {
+      if (!currentUser) {
+        setCourses([]);
+        setSelectedCourseId('');
+        setLoadingCourses(false);
         return;
       }
 
-      // Verificar si está activo
-      if (!syndicate.is_active) {
-        setError('Este sindicato no está activo');
-        return;
+      try {
+        setLoadingCourses(true);
+        setError('');
+        const enrolledCourses = await courseService.getEnrolledByUserId(currentUser.uid);
+        const availableCourses = enrolledCourses.filter(course =>
+          isCourseModuleEnabled(course.modules, 'teams')
+        );
+        if (!active) return;
+        setCourses(availableCourses);
+        const selected = availableCourses.some(course => course.id === requestedCourseId)
+          ? requestedCourseId || ''
+          : availableCourses[0]?.id || '';
+        setSelectedCourseId(selected);
+      } catch (loadError) {
+        console.error('Error loading enrolled courses for Teams:', loadError);
+        if (active) {
+          setError('No se pudieron cargar tus cursos. Inténtalo de nuevo más tarde.');
+          setCourses([]);
+        }
+      } finally {
+        if (active) setLoadingCourses(false);
       }
+    };
 
-      // Verificar cupo disponible
-      const members = await userService.getAll([
-        where('syndicate_id', '==', syndicate.id)
-      ]);
+    void loadCourses();
+    return () => { active = false; };
+  }, [currentUser, requestedCourseId]);
 
-      if (members.length >= syndicate.max_members) {
-        setError('Este sindicato está lleno');
-        return;
-      }
-
-      // Unirse al sindicato
-      await userService.joinSyndicate(user.id, syndicate.id);
-      
-      // Redirigir a la página del sindicato
-      navigate('/estudiante/sindicato');
-    } catch (error) {
-      console.error('Error joining syndicate:', error);
-      setError('Error al unirse al sindicato');
-    } finally {
-      setJoining(false);
-    }
-  };
-
-  const handleJoinSyndicate = async (syndicateId: string, maxMembers: number, currentMembers: number) => {
-    if (!user?.id) return;
-
-    // Verificar cupo
-    if (currentMembers >= maxMembers) {
-      setError('Este sindicato está lleno');
+  useEffect(() => {
+    if (!selectedCourseId || !currentUser) {
+      setTeams([]);
+      setCurrentMembership(null);
+      setCurrentRequest(null);
+      setClassmates([]);
+      setLoadingTeams(false);
       return;
     }
 
+    let active = true;
+    const loadCourseTeams = async () => {
+      try {
+        setLoadingTeams(true);
+        setError('');
+        const selectedCourse = courses.find(course => course.id === selectedCourseId);
+        if (!selectedCourse) {
+          throw new Error('El curso seleccionado ya no está disponible.');
+        }
+        const [courseTeams, memberships, membership, request, enrollments, worldUsers] = await Promise.all([
+          syndicateService.getByCourseId(selectedCourseId),
+          courseTeamMembershipService.getForCourse(selectedCourseId),
+          courseTeamMembershipService.getForStudent(currentUser.uid, selectedCourseId),
+          courseTeamMembershipService.getRequestForStudent(currentUser.uid, selectedCourseId),
+          enrollmentService.getCourseEnrollments(selectedCourseId),
+          userService.getByWorldId(selectedCourse.world_id)
+        ]);
+        const enrolledIds = new Set(enrollments.map(enrollment => enrollment.user_id));
+        const students = worldUsers.filter(
+          profile => enrolledIds.has(profile.id) && profile.role === 'estudiante'
+        );
+        const membershipByUser = new Map(memberships.map(item => [item.user_id, item]));
+        const teamIds = new Set(courseTeams.map(team => team.id));
+        const counts = new Map(courseTeams.map(team => [team.id, 0]));
+
+        memberships.forEach(item => {
+          if (item.is_active && counts.has(item.syndicate_id)) {
+            counts.set(item.syndicate_id, (counts.get(item.syndicate_id) || 0) + 1);
+          }
+        });
+        students.forEach(student => {
+          if (membershipByUser.has(student.id)) return;
+          if (student.syndicate_id && teamIds.has(student.syndicate_id)) {
+            counts.set(
+              student.syndicate_id,
+              (counts.get(student.syndicate_id) || 0) + 1
+            );
+          }
+        });
+        const eligibleClassmates = students.filter(student => {
+          if (student.id === currentUser.uid) return false;
+          const item = membershipByUser.get(student.id);
+          if (item) return item.is_active !== true;
+          return !student.syndicate_id || !teamIds.has(student.syndicate_id);
+        });
+
+        if (!active) return;
+        setTeams(courseTeams
+          .filter(team => team.is_active !== false)
+          .map(team => ({ ...team, member_count: counts.get(team.id) || 0 })));
+        setCurrentMembership(membership);
+        setCurrentRequest(request);
+        setClassmates(eligibleClassmates);
+        setSelectedStudentIds([]);
+      } catch (loadError) {
+        console.error('Error loading Teams for course:', loadError);
+        if (active) {
+          setError('No se pudieron cargar los Teams de este curso. Comprueba tu conexión e inténtalo de nuevo.');
+        }
+      } finally {
+        if (active) setLoadingTeams(false);
+      }
+    };
+
+    void loadCourseTeams();
+    return () => { active = false; };
+  }, [courses, currentUser, selectedCourseId, reloadKey]);
+
+  const handleCourseChange = (courseId: string) => {
+    setSelectedCourseId(courseId);
+    setSearchParams(courseId ? { courseId } : {}, { replace: true });
+  };
+
+  const handleRequestJoin = async (team: Syndicate) => {
+    if (!currentUser || !selectedCourseId) return;
     try {
-      setJoining(true);
-      await userService.joinSyndicate(user.id, syndicateId);
-      navigate('/estudiante/sindicato');
-    } catch (error) {
-      console.error('Error joining syndicate:', error);
-      setError('Error al unirse al sindicato');
+      setProcessingTeamId(team.id);
+      setError('');
+      const proposedIds = currentMembership
+        ? [currentUser.uid]
+        : [currentUser.uid, ...selectedStudentIds];
+      await courseTeamMembershipService.requestJoin(
+        currentUser.uid,
+        selectedCourseId,
+        team.id,
+        proposedIds
+      );
+      setSelectedStudentIds([]);
+      setReloadKey(value => value + 1);
+    } catch (requestError) {
+      console.error('Error creating Team request:', requestError);
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'No se pudo enviar la solicitud. Inténtalo de nuevo.'
+      );
     } finally {
-      setJoining(false);
+      setProcessingTeamId(null);
     }
   };
 
-  const getRankIcon = (rank: number) => {
-    if (rank === 1) return Trophy;
-    if (rank === 2) return Shield;
-    if (rank === 3) return Star;
-    return Users;
+  const handleCancelRequest = async () => {
+    if (!currentUser || !selectedCourseId) return;
+    try {
+      setError('');
+      await courseTeamMembershipService.cancelRequest(currentUser.uid, selectedCourseId);
+      setReloadKey(value => value + 1);
+    } catch (cancelError) {
+      console.error('Error cancelling Team request:', cancelError);
+      setError(
+        cancelError instanceof Error
+          ? cancelError.message
+          : 'No se pudo cancelar la solicitud.'
+      );
+    }
   };
 
-  if (loading) {
+  const toggleClassmate = (studentId: string) => {
+    setSelectedStudentIds(current =>
+      current.includes(studentId)
+        ? current.filter(id => id !== studentId)
+        : current.length < 9
+          ? [...current, studentId]
+          : current
+    );
+  };
+
+  const filteredTeams = teams.filter(team =>
+    team.name.toLowerCase().includes(searchTerm.trim().toLowerCase())
+  );
+  const currentTeam = teams.find(team => team.id === currentMembership?.syndicate_id);
+
+  if (loadingCourses) {
     return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-500"></div>
+      <div className="flex min-h-80 items-center justify-center" role="status" aria-label="Cargando cursos">
+        <div className="h-12 w-12 animate-spin rounded-full border-b-2 border-primary-500" />
       </div>
     );
   }
 
   return (
-    <div className="p-8 space-y-8">
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">Sindicatos Disponibles</h1>
-        <p className="text-gray-600">Únete a un sindicato para colaborar con otros estudiantes</p>
-      </div>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <Users className="h-8 w-8 text-primary-600" />
-          </div>
-          <div className="text-3xl font-bold mb-1 text-gray-900">{syndicates.length}</div>
-          <div className="text-gray-600 text-sm">Sindicatos Activos</div>
-        </div>
-
-        <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <UserPlus className="h-8 w-8 text-secondary-600" />
-          </div>
-          <div className="text-3xl font-bold mb-1 text-gray-900">
-            {syndicates.reduce((acc, s) => acc + s.member_count, 0)}
-          </div>
-          <div className="text-gray-600 text-sm">Miembros Totales</div>
-        </div>
-
-        <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <Trophy className="h-8 w-8 text-yellow-600" />
-          </div>
-          <div className="text-3xl font-bold mb-1 text-gray-900">
-            {syndicates.reduce((acc, s) => acc + s.total_xp, 0).toLocaleString()}
-          </div>
-          <div className="text-gray-600 text-sm">XP Total Combinado</div>
-        </div>
-
-        <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <TrendingUp className="h-8 w-8 text-primary-600" />
-          </div>
-          <div className="text-3xl font-bold mb-1 text-gray-900">
-            {syndicates.length > 0 
-              ? Math.round(syndicates.reduce((acc, s) => acc + s.total_xp, 0) / syndicates.length).toLocaleString()
-              : 0
-            }
-          </div>
-          <div className="text-gray-600 text-sm">XP Promedio</div>
-        </div>
-      </div>
-
-      {/* Search and Join with Code */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Search Bar */}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Buscar sindicato por nombre..."
-            value={searchTerm}
-            onChange={(e) => handleSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          />
-        </div>
-
-        {/* Join with Code Button */}
-        <button
-          onClick={() => setShowJoinModal(true)}
-          className="flex items-center justify-center gap-2 px-6 py-3 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors"
-        >
-          <Code className="h-5 w-5" />
-          Unirse con Código
-        </button>
-      </div>
-
-      {/* Error Message */}
-      {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center gap-3">
-          <AlertCircle className="h-5 w-5 text-red-600 shrink-0" />
-          <p className="text-red-800">{error}</p>
-        </div>
-      )}
-
-      {/* Syndicates Grid */}
-      {filteredSyndicates.length === 0 ? (
-        <div className="text-center py-12">
-          <Users className="h-16 w-16 text-gray-300 mx-auto mb-4" />
-          <h3 className="text-xl font-semibold text-gray-900 mb-2">No hay sindicatos disponibles</h3>
-          <p className="text-gray-600">
-            {searchTerm ? 'No se encontraron sindicatos con ese nombre' : 'Aún no se han creado sindicatos en este mundo'}
+    <div className="space-y-6 p-4 sm:p-8">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Teams del curso</h1>
+          <p className="mt-2 text-gray-600 dark:text-gray-300">
+            Envía una solicitud para unirte o cambiar de Team. El docente debe aprobarla.
           </p>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredSyndicates.map((syndicate) => {
-            const RankIcon = getRankIcon(syndicate.rank || 0);
-            const isFull = syndicate.member_count >= syndicate.max_members;
+        {courses.length > 0 && (
+          <label className="w-full sm:max-w-sm">
+            <span className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Curso</span>
+            <select
+              value={selectedCourseId}
+              onChange={event => handleCourseChange(event.target.value)}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+            >
+              {courses.map(course => (
+                <option key={course.id} value={course.id}>{course.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+      </header>
 
-            return (
-              <div
-                key={syndicate.id}
-                className="bg-white rounded-xl border border-gray-200 hover:shadow-lg transition-all overflow-hidden"
-              >
-                {/* Rank Badge */}
-                <div className={`px-4 py-2 bg-linear-to-br ${
-                  syndicate.rank === 1 ? 'from-yellow-400 to-yellow-500' :
-                  syndicate.rank === 2 ? 'from-gray-300 to-gray-400' :
-                  syndicate.rank === 3 ? 'from-amber-600 to-amber-700' :
-                  'from-gray-100 to-gray-200'
-                }`}>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <RankIcon className={`h-5 w-5 ${
-                        syndicate.rank && syndicate.rank <= 3 ? 'text-white' : 'text-gray-600'
-                      }`} />
-                      <span className={`text-sm font-semibold ${
-                        syndicate.rank && syndicate.rank <= 3 ? 'text-white' : 'text-gray-600'
-                      }`}>
-                        Ranking #{syndicate.rank}
-                      </span>
-                    </div>
-                    <span className={`text-xs font-medium ${
-                      syndicate.rank && syndicate.rank <= 3 ? 'text-white/90' : 'text-gray-500'
-                    }`}>
-                      {syndicate.total_xp.toLocaleString()} XP
-                    </span>
-                  </div>
-                </div>
-
-                {/* Content */}
-                <div className="p-6">
-                  <h3 className="text-xl font-bold text-gray-900 mb-4">{syndicate.name}</h3>
-
-                  {/* Stats */}
-                  <div className="space-y-3 mb-6">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-600">Miembros</span>
-                      <span className="font-semibold text-gray-900">
-                        {syndicate.member_count} / {syndicate.max_members}
-                      </span>
-                    </div>
-                    
-                    {/* Progress Bar */}
-                    <div className="w-full bg-gray-200 rounded-full h-2">
-                      <div
-                        className={`h-2 rounded-full transition-all ${
-                          isFull ? 'bg-red-500' : 'bg-primary-500'
-                        }`}
-                        style={{ width: `${(syndicate.member_count / syndicate.max_members) * 100}%` }}
-                      ></div>
-                    </div>
-
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-600">XP Promedio</span>
-                      <span className="font-semibold text-gray-900">
-                        {syndicate.member_count > 0
-                          ? Math.round(syndicate.total_xp / syndicate.member_count).toLocaleString()
-                          : 0} XP
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Top Members Preview */}
-                  {syndicate.members.length > 0 && (
-                    <div className="mb-6">
-                      <p className="text-xs text-gray-500 mb-2">Top Miembros</p>
-                      <div className="flex -space-x-2">
-                        {syndicate.members.slice(0, 5).map((member) => (
-                          <div
-                            key={member.id}
-                            className="w-8 h-8 rounded-full bg-linear-to-br from-primary-50 to-primary-100 flex items-center justify-center text-primary-700 text-xs font-semibold border-2 border-white"
-                            title={member.name}
-                          >
-                            {member.name.charAt(0).toUpperCase()}
-                          </div>
-                        ))}
-                        {syndicate.members.length > 5 && (
-                          <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-600 text-xs font-semibold border-2 border-white">
-                            +{syndicate.members.length - 5}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Join Button */}
-                  <button
-                    onClick={() => handleJoinSyndicate(syndicate.id, syndicate.max_members, syndicate.member_count)}
-                    disabled={isFull || joining}
-                    className={`w-full py-3 rounded-lg font-semibold transition-colors ${
-                      isFull
-                        ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                        : 'bg-primary-600 text-white hover:bg-primary-700'
-                    }`}
-                  >
-                    {isFull ? 'Sindicato Lleno' : joining ? 'Uniéndose...' : 'Unirse al Sindicato'}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+      {error && (
+        <div role="alert" className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <p>{error}</p>
         </div>
       )}
 
-      {/* Join with Code Modal */}
-      {showJoinModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-md w-full p-6">
-            <h2 className="text-2xl font-bold text-gray-900 mb-4">Unirse con Código</h2>
-            <p className="text-gray-600 mb-6">
-              Ingresa el código de invitación que te proporcionó tu sindicato
-            </p>
-
-            <input
-              type="text"
-              placeholder="Ej: ABC123"
-              value={inviteCode}
-              onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent mb-6 text-center text-2xl font-mono tracking-widest"
-              maxLength={6}
-            />
-
-            {error && (
-              <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4 flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
-                <p className="text-sm text-red-800">{error}</p>
-              </div>
-            )}
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => {
-                  setShowJoinModal(false);
-                  setInviteCode('');
-                  setError('');
-                }}
-                className="flex-1 px-4 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleJoinWithCode}
-                disabled={!inviteCode.trim() || joining}
-                className="flex-1 px-4 py-3 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
-              >
-                {joining ? 'Uniéndose...' : 'Unirse'}
-              </button>
+      {courses.length === 0 ? (
+        <section className="rounded-xl border border-gray-200 bg-white p-10 text-center dark:border-gray-700 dark:bg-gray-800">
+          <BookOpen className="mx-auto mb-4 h-12 w-12 text-gray-400" />
+          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">No tienes cursos con Teams</h2>
+          <p className="mt-2 text-gray-600 dark:text-gray-300">
+            Los Teams aparecerán aquí cuando tengas una matrícula activa en un curso que los utilice.
+          </p>
+        </section>
+      ) : (
+        <>
+          {loadingTeams ? (
+            <div className="flex min-h-64 items-center justify-center" role="status" aria-label="Cargando Teams">
+              <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-primary-500" />
             </div>
-          </div>
-        </div>
+          ) : (
+            <>
+              {currentMembership && (
+                <section className="flex flex-col gap-4 rounded-xl border border-primary-200 bg-primary-50 p-5 dark:border-primary-900 dark:bg-primary-950/30 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="font-semibold text-primary-900 dark:text-primary-100">
+                      Tu Team actual: {currentTeam?.name || 'Team del curso'}
+                    </p>
+                    <p className="mt-1 text-sm text-primary-800 dark:text-primary-200">
+                      Puedes solicitar cambiarte a otro Team; el cambio requiere aprobación docente.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/estudiante/sindicato?courseId=${selectedCourseId}`)}
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-primary-300 px-4 py-2 font-medium text-primary-800 hover:bg-primary-100 dark:border-primary-700 dark:text-primary-100 dark:hover:bg-primary-900/50"
+                  >
+                    Ver mi Team <ArrowRight className="h-4 w-4" />
+                  </button>
+                </section>
+              )}
+
+              {currentRequest?.status === 'pending' && (
+                <section className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-5 dark:border-amber-800 dark:bg-amber-950/30 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3">
+                    <Clock3 className="mt-0.5 h-5 w-5 text-amber-700 dark:text-amber-300" />
+                    <div>
+                      <p className="font-semibold text-amber-900 dark:text-amber-100">Solicitud pendiente de revisión</p>
+                      <p className="text-sm text-amber-800 dark:text-amber-200">
+                        El docente revisará tu solicitud antes de aplicar el cambio.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelRequest}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-amber-400 px-4 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-100 dark:hover:bg-amber-900/40"
+                  >
+                    <X className="h-4 w-4" /> Cancelar solicitud
+                  </button>
+                </section>
+              )}
+
+              {currentRequest?.status === 'rejected' && currentRequest.rejection_reason && (
+                <p className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                  Motivo de rechazo: {currentRequest.rejection_reason}
+                </p>
+              )}
+
+              {!currentMembership && classmates.length > 0 && currentRequest?.status !== 'pending' && (
+                <details className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
+                  <summary className="cursor-pointer font-semibold text-gray-900 dark:text-gray-100">
+                    Proponer compañeros ({selectedStudentIds.length}/9)
+                  </summary>
+                  <p className="mb-3 mt-2 text-sm text-gray-600 dark:text-gray-300">
+                    La solicitud incluirá a estas personas y solo se completará después de la aprobación docente.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {classmates.map(classmate => (
+                      <label key={classmate.id} className="flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-900 dark:text-gray-200">
+                        <input
+                          type="checkbox"
+                          checked={selectedStudentIds.includes(classmate.id)}
+                          onChange={() => toggleClassmate(classmate.id)}
+                          disabled={!selectedStudentIds.includes(classmate.id) && selectedStudentIds.length >= 9}
+                          className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                        />
+                        {classmate.name}
+                      </label>
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={event => setSearchTerm(event.target.value)}
+                  placeholder="Buscar Team por nombre..."
+                  aria-label="Buscar Team por nombre"
+                  className="w-full rounded-lg border border-gray-300 bg-white py-3 pl-10 pr-4 text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                />
+              </div>
+
+              {filteredTeams.length === 0 ? (
+                <section className="rounded-xl border border-gray-200 bg-white p-10 text-center dark:border-gray-700 dark:bg-gray-800">
+                  <Users className="mx-auto mb-4 h-12 w-12 text-gray-400" />
+                  <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+                    {searchTerm ? 'No encontramos Teams con ese nombre' : 'Aún no hay Teams disponibles'}
+                  </h2>
+                  <p className="mt-2 text-gray-600 dark:text-gray-300">
+                    {searchTerm ? 'Prueba con otro término de búsqueda.' : 'El docente todavía no ha creado Teams activos para este curso.'}
+                  </p>
+                </section>
+              ) : (
+                <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  {filteredTeams.map(team => {
+                    const count = team.member_count || 0;
+                    const capacity = team.max_members > 0 ? team.max_members : 1;
+                    const isFull = count >= capacity;
+                    const isCurrentTeam = team.id === currentMembership?.syndicate_id;
+                    const requestBlocked = currentRequest?.status === 'pending';
+                    const isProcessing = processingTeamId === team.id;
+
+                    return (
+                      <article key={team.id} className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md dark:border-gray-700 dark:bg-gray-800">
+                        <div className="bg-linear-to-br from-primary-600 to-secondary-600 p-5 text-white">
+                          <div className="flex items-center justify-between">
+                            <Users className="h-8 w-8" />
+                            <span className="inline-flex items-center gap-1 text-sm font-semibold">
+                              <Trophy className="h-4 w-4" /> {team.total_xp.toLocaleString()} XP
+                            </span>
+                          </div>
+                          <h2 className="mt-4 text-xl font-bold">{team.name}</h2>
+                        </div>
+                        <div className="space-y-4 p-5">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-gray-600 dark:text-gray-300">Miembros</span>
+                            <span className="font-semibold text-gray-900 dark:text-gray-100">{count} / {team.max_members}</span>
+                          </div>
+                          <div
+                            className="h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
+                            role="progressbar"
+                            aria-label={`Cupo de ${team.name}`}
+                            aria-valuenow={Math.min(count, team.max_members)}
+                            aria-valuemin={0}
+                            aria-valuemax={team.max_members}
+                          >
+                            <div
+                              className={`h-full rounded-full ${isFull ? 'bg-amber-500' : 'bg-primary-500'}`}
+                              style={{ width: `${Math.min(100, (count / capacity) * 100)}%` }}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRequestJoin(team)}
+                            disabled={isFull || isCurrentTeam || requestBlocked || processingTeamId !== null}
+                            className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-3 font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600 dark:disabled:bg-gray-700 dark:disabled:text-gray-400"
+                          >
+                            {isProcessing ? 'Enviando...' : isCurrentTeam ? 'Tu Team actual' : isFull ? 'Team completo' : currentMembership ? 'Solicitar cambio' : 'Solicitar ingreso'}
+                            {!isProcessing && !isCurrentTeam && !isFull && <ArrowRight className="h-4 w-4" />}
+                          </button>
+                          {currentRequest?.status === 'approved' && isCurrentTeam && (
+                            <p className="flex items-center justify-center gap-1 text-sm text-green-700 dark:text-green-300">
+                              <Check className="h-4 w-4" /> Solicitud aprobada
+                            </p>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </>
       )}
     </div>
   );

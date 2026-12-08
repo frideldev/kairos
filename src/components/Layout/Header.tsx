@@ -62,32 +62,32 @@ const Header = ({ onMenuClick, isMenuOpen, onNotificationClick }: HeaderProps) =
     userRole === 'docente' ? '/docente/dashboard' : '/estudiante/perfil';
 
   return (
-    <header className="navbar h-16 px-4 flex items-center justify-between">
+    <header className="navbar h-16 px-4 sm:px-6 flex items-center justify-between">
       <button
         onClick={onMenuClick}
         id="kairos-menu-toggle"
-        className="lg:hidden p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+        className="lg:hidden shell-icon-btn"
         aria-label="Abrir menú de navegación"
         aria-expanded={isMenuOpen}
         aria-controls="kairos-sidebar"
       >
-        <Menu className="w-6 h-6 text-gray-700 dark:text-gray-300" />
+        <Menu className="w-6 h-6" />
       </button>
 
       <div className="flex-1" />
 
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
         {/* Theme toggle */}
         <button
           onClick={toggleTheme}
           title={isDark ? 'Modo claro' : 'Modo oscuro'}
           aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
           aria-pressed={isDark}
-          className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+          className="shell-icon-btn"
         >
           {isDark
             ? <Sun className="w-5 h-5 text-amber-400" />
-            : <Moon className="w-5 h-5 text-gray-600" />
+            : <Moon className="w-5 h-5" />
           }
         </button>
 
@@ -95,11 +95,11 @@ const Header = ({ onMenuClick, isMenuOpen, onNotificationClick }: HeaderProps) =
         <button
           onClick={onNotificationClick}
           aria-label={unreadCount > 0 ? `Notificaciones, ${unreadCount} sin leer` : 'Notificaciones'}
-          className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors relative"
+          className="shell-icon-btn relative"
         >
-          <Bell className="w-5 h-5 text-gray-600 dark:text-gray-300" />
+          <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
-            <span className="absolute top-1 right-1 w-5 h-5 bg-red-500 text-white text-xs font-bold rounded-full flex items-center justify-center">
+            <span className="absolute -top-0.5 -right-0.5 min-w-5 h-5 px-1 bg-red-500 text-white text-[0.65rem] font-bold rounded-full flex items-center justify-center ring-2 ring-white dark:ring-[#0a0d16]">
               {unreadCount > 9 ? '9+' : unreadCount}
             </span>
           )}
@@ -113,15 +113,18 @@ const Header = ({ onMenuClick, isMenuOpen, onNotificationClick }: HeaderProps) =
             aria-label="Menú de usuario"
             aria-expanded={isUserMenuOpen}
             aria-haspopup={true}
-            className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="flex items-center gap-2.5 pl-1.5 pr-2.5 py-1 rounded-2xl border border-transparent hover:border-(--border-base) hover:bg-(--surface-hover) transition-colors"
           >
             {/* Avatar */}
-            <div className="w-8 h-8 rounded-full bg-linear-to-r from-primary-500 to-secondary-500 flex items-center justify-center text-white text-sm font-bold shrink-0">
+            <div className="shell-avatar w-8 h-8 text-sm">
               {user?.email?.charAt(0).toUpperCase() ?? '?'}
             </div>
             {/* Name (hidden on small screens) */}
-            <span className="hidden sm:block text-sm font-medium text-gray-700 dark:text-gray-200 max-w-28 truncate">
-              {user?.displayName || user?.email?.split('@')[0] || 'Usuario'}
+            <span className="hidden sm:flex flex-col items-start leading-tight">
+              <span className="text-sm font-semibold max-w-28 truncate" style={{ color: 'var(--text-base)' }}>
+                {user?.displayName || user?.email?.split('@')[0] || 'Usuario'}
+              </span>
+              <span className="text-[0.68rem]" style={{ color: 'var(--text-muted)' }}>{roleLabel}</span>
             </span>
             <ChevronDown
               className={`hidden sm:block w-4 h-4 text-gray-500 transition-transform duration-200 ${isUserMenuOpen ? 'rotate-180' : ''}`}
@@ -130,11 +133,11 @@ const Header = ({ onMenuClick, isMenuOpen, onNotificationClick }: HeaderProps) =
 
           {/* Dropdown */}
           {isUserMenuOpen && (
-            <div className="absolute right-0 top-full mt-2 w-60 bg-white dark:bg-[#0d1117] border border-gray-200 dark:border-[#1e2535] rounded-2xl shadow-xl z-50 overflow-hidden">
+            <div className="absolute right-0 top-full mt-2 w-64 bg-white dark:bg-[#0d1117] border border-gray-200 dark:border-[#1e2535] rounded-3xl shadow-2xl z-50 overflow-hidden">
               {/* User info header */}
-              <div className="px-4 py-3 border-b border-gray-100 dark:border-[#1e2535]">
+              <div className="px-4 py-4 border-b border-gray-100 dark:border-[#1e2535] bg-linear-to-br from-primary-500/10 to-secondary-400/10">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-linear-to-r from-primary-500 to-secondary-500 flex items-center justify-center text-white font-bold shrink-0">
+                  <div className="shell-avatar w-10 h-10">
                     {user?.email?.charAt(0).toUpperCase() ?? '?'}
                   </div>
                   <div className="min-w-0">

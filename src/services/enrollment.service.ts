@@ -108,16 +108,19 @@ export const enrollmentService = {
 
   // Get all enrollments for a course
   async getCourseEnrollments(courseId: string): Promise<Enrollment[]> {
-    const querySnapshot = await getDocs(query(
-      enrollmentsCollection,
-      where('course_id', '==', courseId),
-      where('is_active', '==', true)
-    ));
-    const legacy = querySnapshot.docs.map(enrollment => ({
+    const [canonical, legacySnapshot] = await Promise.all([
+      courseMembershipService.getActiveForCourse(courseId),
+      getDocs(query(
+        enrollmentsCollection,
+        where('course_id', '==', courseId),
+        where('is_active', '==', true)
+      ))
+    ]);
+    const legacy = legacySnapshot.docs.map(enrollment => ({
       id: enrollment.id,
       ...enrollment.data()
     } as Enrollment));
-    return this.deduplicate(legacy);
+    return this.deduplicate([...canonical, ...legacy]);
   },
 
   async getCourseRosterEnrollments(courseId: string): Promise<Enrollment[]> {

@@ -8,9 +8,8 @@ import {
   signOut,
   onAuthStateChanged
 } from 'firebase/auth';
-import { auth } from '../config/firebase';
+import { auth } from '../config/firebase-auth';
 import type { User, UserRole } from '../types/user.types';
-import { userService } from '../services/user.service';
 
 interface AuthContextType {
   user: FirebaseUser | null;
@@ -59,6 +58,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
     try {
       setLoadingProfile(true);
+      const { userService } = await import('../services/user.service');
       const profile = await userService.getById(userId);
       if (profile) {
         setUserProfile(profile);
@@ -103,6 +103,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     const userCredential = await signInWithPopup(auth, provider);
     
     // Check if user profile exists, if not redirect to complete registration
+    const { userService } = await import('../services/user.service');
     await userService.getById(userCredential.user.uid);
     // Profile existence will be handled by app routing
   };

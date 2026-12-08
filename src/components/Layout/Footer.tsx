@@ -7,22 +7,21 @@ interface FooterProps {
 
 const Footer = ({ onVersionClick }: FooterProps) => {
   return (
-    <footer className="bg-white/80 dark:bg-[#0a0d16]/95 backdrop-blur-sm border-t border-gray-200 px-6 py-3 text-center">
-      <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+    <footer className="shell-footer px-4 sm:px-6 py-2.5">
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
         <span>© {PROJECT_INFO.year} {PROJECT_INFO.name}</span>
-        <span className="text-gray-400 dark:text-gray-600">•</span>
         <button
           onClick={onVersionClick}
-          className="inline-flex items-center gap-1 font-semibold text-primary-600 hover:text-primary-700 transition-colors hover:underline"
+          className="inline-flex items-center gap-1 rounded-full border border-primary-500/30 bg-primary-500/10 px-2.5 py-0.5 font-semibold text-primary-700 dark:text-primary-300 transition-colors hover:bg-primary-500/20"
           title="Ver historial de versiones"
         >
-          <Info className="h-3 w-3" />
+          <Info className="h-3 w-3" aria-hidden="true" />
           v{PROJECT_INFO.currentVersion}
         </button>
-        <span className="text-gray-400 dark:text-gray-600">•</span>
-        <span>Desarrollado por <span className="font-semibold text-gray-700 dark:text-gray-300">{PROJECT_INFO.developer}</span></span>
-        <span className="text-gray-400 dark:text-gray-600">•</span>
-        <span className="text-gray-500 dark:text-gray-500">Todos los derechos reservados</span>
+        <span>
+          Desarrollado por <span className="font-semibold" style={{ color: 'var(--text-base)' }}>{PROJECT_INFO.developer}</span>
+        </span>
+        <span style={{ color: 'var(--text-muted)' }}>Todos los derechos reservados</span>
       </div>
     </footer>
   );

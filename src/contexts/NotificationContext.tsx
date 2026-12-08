@@ -38,6 +38,7 @@ interface NotificationContextType {
   showMissionApproved: (missionTitle: string, xp: number) => void;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
 export const NotificationProvider = ({ children }: { children: ReactNode }) => {
@@ -161,6 +162,7 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useNotifications = () => {
   const context = useContext(NotificationContext);
   if (!context) {

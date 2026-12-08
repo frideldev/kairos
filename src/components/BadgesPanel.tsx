@@ -1,54 +1,120 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, Award, TrendingUp, Users, X } from 'lucide-react';
+import { Search, Award, TrendingUp, Users, X, Lock } from 'lucide-react';
 import { InsigniaService, BADGES_CONFIG, type BadgeConfig } from '../services/insignia.service';
+import { SoftSkillService } from '../services/soft-skill.service';
 import { userService } from '../services/user.service';
 import { enrollmentService } from '../services/enrollment.service';
+import { courseValueService } from '../services/course-value.service';
 import type { User } from '../types/user.types';
 import type { BadgeType, GrantManualXPData } from '../types/soft-skill.types';
+import type { CourseValueSetting } from '../types/course-value.types';
 
 interface BadgesPanelProps {
   courseId: string;
   worldId: string;
   currentUserId: string;
+  softSkillsEnabled: boolean;
+  rankingValueId?: string;
 }
 
 interface StudentWithBadges extends User {
-  badges: Record<BadgeType, number>;
+  badges: Record<string, number>;
 }
 
 interface BadgeGrantModalData {
   student: User;
-  badgeType: BadgeType;
+  badgeConfig: CourseBadgeConfig;
+}
+
+interface CourseBadgeConfig {
+  valueId: string;
+  name: string;
+  icon: string;
+  color: string;
+  description: string;
+  xp_amount: number;
+  affects_ranking: boolean;
+  legacyType?: BadgeType;
+  automated: boolean;
+  canGrant: boolean;
+}
+
+const LEGACY_BADGE_CONFIGS = new Map<string, BadgeConfig>(
+  Object.values(BADGES_CONFIG).map(config => [config.type, config])
+);
+const AUTOMATED_VALUE_IDS = new Set(['puntualidad', 'responsabilidad']);
+const CONFIGURED_VALUE_XP_AMOUNTS = [5, 15, 25] as const;
+const MAX_MANUAL_XP = 9999;
+
+function toCourseBadgeConfig(
+  setting: CourseValueSetting,
+  softSkillsEnabled: boolean,
+  rankingValueId: string
+): CourseBadgeConfig {
+  const legacyConfig = LEGACY_BADGE_CONFIGS.get(setting.value_id);
+  const automated = AUTOMATED_VALUE_IDS.has(setting.value_id);
+  return {
+    valueId: setting.value_id,
+    name: setting.name_snapshot,
+    icon: legacyConfig?.icon ?? '🏅',
+    color: legacyConfig?.color ?? 'purple',
+    description: setting.description_snapshot,
+    xp_amount: legacyConfig?.xp_amount ?? CONFIGURED_VALUE_XP_AMOUNTS[0],
+    affects_ranking: setting.value_id === rankingValueId,
+    ...(legacyConfig ? { legacyType: legacyConfig.type } : {}),
+    automated,
+    canGrant: softSkillsEnabled
+  };
 }
 
 /**
  * Panel lateral para otorgar insignias
  * Diseño moderno, optimizado para uso en clase
  */
-export const BadgesPanel: React.FC<BadgesPanelProps> = ({ courseId, worldId, currentUserId }) => {
+export const BadgesPanel: React.FC<BadgesPanelProps> = ({
+  courseId,
+  worldId,
+  currentUserId,
+  softSkillsEnabled,
+  rankingValueId = ''
+}) => {
   const [students, setStudents] = useState<StudentWithBadges[]>([]);
   const [filteredStudents, setFilteredStudents] = useState<StudentWithBadges[]>([]);
+  const [courseBadges, setCourseBadges] = useState<CourseBadgeConfig[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
-  const [selectedBadge, setSelectedBadge] = useState<BadgeType | 'all'>('all');
+  const [loadError, setLoadError] = useState('');
+  const [selectedBadge, setSelectedBadge] = useState<string | 'all'>('all');
   const [grantModal, setGrantModal] = useState<BadgeGrantModalData | null>(null);
   const [granting, setGranting] = useState(false);
 
   const loadStudentsWithBadges = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError('');
       // Obtener solo los estudiantes inscritos en este curso
-      const [enrollments, worldStudents] = await Promise.all([
+      const [enrollments, worldStudents, settings] = await Promise.all([
         enrollmentService.getCourseEnrollments(courseId),
-        userService.getByRole(worldId, 'estudiante')
+        userService.getByRole(worldId, 'estudiante'),
+        courseValueService.getForCourse(courseId)
       ]);
+      const activeBadges = settings
+        .filter(setting =>
+          setting.is_active && setting.value_id !== 'proactividad'
+        )
+        .map(setting => toCourseBadgeConfig(
+          setting,
+          softSkillsEnabled,
+          rankingValueId
+        ));
+      setCourseBadges(activeBadges);
       const enrolledIds = new Set(enrollments.map(e => e.user_id));
       const courseStudents = worldStudents.filter(s => enrolledIds.has(s.id));
 
-      // Cargar badges de cada estudiante
+      // Cargar XP de los valores configurados para cada estudiante
       const studentsWithBadges = await Promise.all(
         courseStudents.map(async (student) => {
-          const badges = await InsigniaService.getAllBadges(student.id, courseId);
+          const badges = await InsigniaService.getAllCourseValueXP(student.id, courseId);
           return {
             ...student,
             badges
@@ -59,10 +125,22 @@ export const BadgesPanel: React.FC<BadgesPanelProps> = ({ courseId, worldId, cur
       setStudents(studentsWithBadges);
     } catch (error) {
       console.error('Error loading students:', error);
+      setStudents([]);
+      setCourseBadges([]);
+      setLoadError(error instanceof Error
+        ? error.message
+        : 'No se pudieron cargar las insignias del curso.');
     } finally {
       setLoading(false);
     }
-  }, [courseId, worldId]);
+  }, [courseId, rankingValueId, softSkillsEnabled, worldId]);
+
+  useEffect(() => {
+    if (selectedBadge !== 'all' &&
+        !courseBadges.some(badge => badge.valueId === selectedBadge)) {
+      setSelectedBadge('all');
+    }
+  }, [courseBadges, selectedBadge]);
 
   // Cargar estudiantes y sus badges
   useEffect(() => {
@@ -94,25 +172,48 @@ export const BadgesPanel: React.FC<BadgesPanelProps> = ({ courseId, worldId, cur
 
     try {
       setGranting(true);
+      const { student, badgeConfig } = grantModal;
+      if (!badgeConfig.canGrant) {
+        throw new Error('El módulo de habilidades blandas está desactivado.');
+      }
 
-      const data: GrantManualXPData = {
-        student_id: grantModal.student.id,
-        course_id: courseId,
-        world_id: worldId,
-        skill_type: grantModal.badgeType,
-        xp_amount: xpAmount,
-        granted_by: currentUserId,
-        comment,
-        // Campos específicos según tipo
-        innovation_level: grantModal.badgeType === 'innovacion' 
-          ? (xpAmount === 15 ? 'disruptivo' : 'estandar')
-          : undefined,
-        recognition_reason: ['resiliencia', 'proactividad'].includes(grantModal.badgeType)
-          ? comment
-          : undefined
-      };
+      if (!Number.isSafeInteger(xpAmount) || xpAmount < 1 || xpAmount > MAX_MANUAL_XP) {
+        throw new Error(`El XP personalizado debe ser un número entero entre 1 y ${MAX_MANUAL_XP}.`);
+      }
 
-      await InsigniaService.grantManualBadge(data);
+      const usesConfiguredGrant = badgeConfig.automated || !badgeConfig.legacyType;
+      if (!usesConfiguredGrant && badgeConfig.legacyType) {
+        const data: GrantManualXPData = {
+          student_id: student.id,
+          course_id: courseId,
+          world_id: worldId,
+          skill_type: badgeConfig.legacyType,
+          xp_amount: xpAmount,
+          granted_by: currentUserId,
+          comment,
+          innovation_level: badgeConfig.legacyType === 'innovacion'
+            ? (xpAmount === 15 ? 'disruptivo' : 'estandar')
+            : undefined,
+          recognition_reason: ['resiliencia', 'proactividad'].includes(badgeConfig.legacyType)
+            ? comment
+            : undefined
+        };
+        await InsigniaService.grantManualBadge(data);
+      } else {
+        const reason = comment?.trim() ?? '';
+        if (reason.length < 3 || reason.length > 500) {
+          throw new Error('Escribe un motivo de 3 a 500 caracteres.');
+        }
+        await SoftSkillService.grantConfiguredValueXP({
+          student_id: student.id,
+          course_id: courseId,
+          value_id: badgeConfig.valueId,
+          xp_amount: xpAmount,
+          granted_by: currentUserId,
+          recognition_reason: reason,
+          comment
+        });
+      }
 
       // Recargar datos
       await loadStudentsWithBadges();
@@ -120,7 +221,7 @@ export const BadgesPanel: React.FC<BadgesPanelProps> = ({ courseId, worldId, cur
       setGrantModal(null);
     } catch (error) {
       console.error('Error granting badge:', error);
-      alert('Error al otorgar insignia');
+      alert(error instanceof Error ? error.message : 'Error al otorgar insignia.');
     } finally {
       setGranting(false);
     }
@@ -157,6 +258,18 @@ export const BadgesPanel: React.FC<BadgesPanelProps> = ({ courseId, worldId, cur
         </p>
       </div>
 
+      {loadError && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {loadError}
+        </div>
+      )}
+
+      {courseBadges.length === 0 && !loadError && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          Este curso no tiene valores activos configurados para mostrar.
+        </div>
+      )}
+
       {/* Filtros */}
       <div className="bg-white rounded-lg border p-4 space-y-4">
         {/* Buscador */}
@@ -184,12 +297,12 @@ export const BadgesPanel: React.FC<BadgesPanelProps> = ({ courseId, worldId, cur
             <Users className="w-4 h-4 inline mr-1" />
             Todos
           </button>
-          {Object.values(BADGES_CONFIG).map((badge) => (
+          {courseBadges.map((badge) => (
             <button
-              key={badge.type}
-              onClick={() => setSelectedBadge(badge.type)}
+              key={badge.valueId}
+              onClick={() => setSelectedBadge(badge.valueId)}
               className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                selectedBadge === badge.type
+                selectedBadge === badge.valueId
                   ? `${getBadgeColor(badge.color)} border-2`
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
@@ -201,27 +314,30 @@ export const BadgesPanel: React.FC<BadgesPanelProps> = ({ courseId, worldId, cur
       </div>
 
       {/* Lista de estudiantes */}
-      <div className="space-y-2">
-        {filteredStudents.length === 0 ? (
-          <div className="text-center py-12 bg-white rounded-lg border">
-            <p className="text-gray-500">No se encontraron estudiantes</p>
-          </div>
-        ) : (
-          filteredStudents.map((student) => (
-            <StudentBadgeCard
-              key={student.id}
-              student={student}
-              onGrantBadge={(badgeType) => setGrantModal({ student, badgeType })}
-            />
-          ))
-        )}
-      </div>
+      {courseBadges.length > 0 && (
+        <div className="space-y-2">
+          {filteredStudents.length === 0 ? (
+            <div className="text-center py-12 bg-white rounded-lg border">
+              <p className="text-gray-500">No se encontraron estudiantes.</p>
+            </div>
+          ) : (
+            filteredStudents.map((student) => (
+              <StudentBadgeCard
+                key={student.id}
+                student={student}
+                badges={courseBadges}
+                onGrantBadge={(badgeConfig) => setGrantModal({ student, badgeConfig })}
+              />
+            ))
+          )}
+        </div>
+      )}
 
       {/* Modal para otorgar badge */}
       {grantModal && (
         <BadgeGrantModal
           student={grantModal.student}
-          badgeConfig={BADGES_CONFIG[grantModal.badgeType]}
+          badgeConfig={grantModal.badgeConfig}
           onGrant={handleGrantBadge}
           onClose={() => setGrantModal(null)}
           granting={granting}
@@ -236,11 +352,19 @@ export const BadgesPanel: React.FC<BadgesPanelProps> = ({ courseId, worldId, cur
  */
 interface StudentBadgeCardProps {
   student: StudentWithBadges;
-  onGrantBadge: (badgeType: BadgeType) => void;
+  badges: CourseBadgeConfig[];
+  onGrantBadge: (badgeConfig: CourseBadgeConfig) => void;
 }
 
-const StudentBadgeCard: React.FC<StudentBadgeCardProps> = ({ student, onGrantBadge }) => {
-  const totalBadgeXP = Object.values(student.badges).reduce((sum, xp) => sum + xp, 0);
+const StudentBadgeCard: React.FC<StudentBadgeCardProps> = ({
+  student,
+  badges,
+  onGrantBadge
+}) => {
+  const totalBadgeXP = badges.reduce(
+    (sum, badge) => sum + (student.badges[badge.valueId] ?? 0),
+    0
+  );
 
   return (
     <div className="bg-white rounded-lg border p-4 hover:shadow-md transition-shadow">
@@ -263,43 +387,50 @@ const StudentBadgeCard: React.FC<StudentBadgeCardProps> = ({ student, onGrantBad
 
       {/* Badges actuales */}
       <div className="grid grid-cols-2 gap-2 mb-3">
-        {Object.entries(BADGES_CONFIG).map(([type, config]) => {
-          const badgeType = type as BadgeType;
-          const xp = student.badges[badgeType];
-          const count = Math.floor(xp / config.xp_amount);
-
+        {badges.map((badge) => {
+          const xp = student.badges[badge.valueId] ?? 0;
           return (
             <div
-              key={type}
-              className={`p-2 rounded-lg border ${getBadgeColor(config.color)} flex items-center justify-between`}
+              key={badge.valueId}
+              className={`p-2 rounded-lg border ${getBadgeColor(badge.color)} flex items-center justify-between`}
             >
               <span className="font-medium text-sm">
-                {config.icon} {config.name}
+                {badge.icon} {badge.name}
               </span>
-              <span className="font-bold">
-                {xp} <span className="text-xs">({count}x)</span>
-              </span>
+              <span className="font-bold">{xp} XP</span>
             </div>
           );
         })}
       </div>
 
       {/* Botones de acción rápida */}
-      <div className="grid grid-cols-4 gap-2">
-        {Object.values(BADGES_CONFIG).map((config) => (
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {badges.map((badge) => badge.canGrant ? (
           <button
-            key={config.type}
-            onClick={() => onGrantBadge(config.type)}
-            className={`p-2 rounded-lg text-center font-medium transition-all hover:scale-105 ${
-              config.color === 'blue' ? 'bg-blue-500 hover:bg-blue-600' :
-              config.color === 'yellow' ? 'bg-yellow-500 hover:bg-yellow-600' :
-              config.color === 'purple' ? 'bg-purple-500 hover:bg-purple-600' :
-              'bg-green-500 hover:bg-green-600'
-            } text-white`}
-            title={`Otorgar ${config.name} (+${config.xp_amount} XP)`}
+            key={badge.valueId}
+            onClick={() => onGrantBadge(badge)}
+            className={`p-2 rounded-lg text-center font-medium transition-all hover:scale-105 text-white ${
+              badge.color === 'blue' ? 'bg-blue-500 hover:bg-blue-600' :
+              badge.color === 'yellow' ? 'bg-yellow-500 hover:bg-yellow-600' :
+              badge.color === 'purple' ? 'bg-purple-500 hover:bg-purple-600' :
+              badge.color === 'green' ? 'bg-green-500 hover:bg-green-600' :
+              'bg-gray-600 hover:bg-gray-700'
+            }`}
+            title={`Reconocer ${badge.name}`}
           >
-            {config.icon}
+            {badge.icon} {badge.name}
           </button>
+        ) : (
+          <div
+            key={badge.valueId}
+            className="flex items-center justify-center gap-1 rounded-lg bg-gray-100 p-2 text-center text-xs text-gray-600"
+            title={badge.automated
+              ? 'Este valor se calcula automáticamente.'
+              : 'El módulo de habilidades blandas está desactivado.'}
+          >
+            <Lock className="h-3.5 w-3.5" />
+            {badge.automated ? 'Automática' : 'Módulo desactivado'}
+          </div>
         ))}
       </div>
     </div>
@@ -311,7 +442,7 @@ const StudentBadgeCard: React.FC<StudentBadgeCardProps> = ({ student, onGrantBad
  */
 interface BadgeGrantModalProps {
   student: User;
-  badgeConfig: BadgeConfig;
+  badgeConfig: CourseBadgeConfig;
   onGrant: (xpAmount: number, comment?: string) => Promise<void>;
   onClose: () => void;
   granting: boolean;
@@ -329,9 +460,11 @@ const BadgeGrantModal: React.FC<BadgeGrantModalProps> = ({
   const [useCustomXp, setUseCustomXp] = useState(false);
   const [customXpValue, setCustomXpValue] = useState('');
 
-  const effectiveXp = useCustomXp && customXpValue !== '' && parseInt(customXpValue) > 0
-    ? parseInt(customXpValue)
-    : xpAmount;
+  const effectiveXp = useCustomXp ? Number(customXpValue) : xpAmount;
+  const effectiveXpIsValid = Number.isSafeInteger(effectiveXp) &&
+    effectiveXp >= 1 &&
+    effectiveXp <= MAX_MANUAL_XP;
+  const requiresRecognitionReason = badgeConfig.automated || !badgeConfig.legacyType;
 
   const handlePresetSelect = (amount: number) => {
     setXpAmount(amount);
@@ -369,8 +502,14 @@ const BadgeGrantModal: React.FC<BadgeGrantModalProps> = ({
           </button>
         </div>
 
+        {badgeConfig.automated && (
+          <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">
+            Este valor también recibe XP automático. Este reconocimiento agrega XP manual adicional.
+          </p>
+        )}
+
         {/* XP Selection (para innovación y resiliencia) */}
-        {badgeConfig.type === 'innovacion' && (
+        {badgeConfig.legacyType === 'innovacion' && (
           <div className="space-y-2">
             <label className="block text-sm font-medium text-gray-700">
               Nivel de innovación
@@ -413,7 +552,7 @@ const BadgeGrantModal: React.FC<BadgeGrantModalProps> = ({
           </div>
         )}
 
-        {badgeConfig.type === 'resiliencia' && (
+        {badgeConfig.legacyType === 'resiliencia' && (
           <div className="space-y-2">
             <label className="block text-sm font-medium text-gray-700">
               Nivel de superación
@@ -456,8 +595,8 @@ const BadgeGrantModal: React.FC<BadgeGrantModalProps> = ({
           </div>
         )}
 
-        {/* Para tipos sin presets (puntualidad, proactividad, responsabilidad) */}
-        {!['innovacion', 'resiliencia'].includes(badgeConfig.type) && (
+        {badgeConfig.legacyType &&
+          !['innovacion', 'resiliencia'].includes(badgeConfig.legacyType) && (
           <div className="space-y-2">
             <label className="block text-sm font-medium text-gray-700">
               XP a otorgar
@@ -489,6 +628,40 @@ const BadgeGrantModal: React.FC<BadgeGrantModalProps> = ({
           </div>
         )}
 
+        {!badgeConfig.legacyType && (
+          <div className="space-y-2">
+            <label className="block text-sm font-medium text-gray-700">
+              XP para este valor
+            </label>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {CONFIGURED_VALUE_XP_AMOUNTS.map(amount => (
+                <button
+                  key={amount}
+                  onClick={() => handlePresetSelect(amount)}
+                  className={`p-3 rounded-lg border-2 transition-all ${
+                    !useCustomXp && xpAmount === amount
+                      ? accentBorder
+                      : 'border-gray-200 hover:border-gray-300'
+                  }`}
+                >
+                  <div className="font-semibold">+{amount} XP</div>
+                </button>
+              ))}
+              <button
+                onClick={() => setUseCustomXp(true)}
+                className={`p-3 rounded-lg border-2 transition-all ${
+                  useCustomXp
+                    ? accentBorder
+                    : 'border-gray-200 hover:border-gray-300'
+                }`}
+              >
+                <div className="font-semibold">Custom</div>
+                <div className="text-sm text-gray-600">Libre</div>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Input de XP personalizado */}
         {useCustomXp && (
           <div className="space-y-1">
@@ -499,7 +672,8 @@ const BadgeGrantModal: React.FC<BadgeGrantModalProps> = ({
               <input
                 type="number"
                 min="1"
-                max="9999"
+                max={MAX_MANUAL_XP}
+                step="1"
                 value={customXpValue}
                 onChange={(e) => setCustomXpValue(e.target.value)}
                 placeholder="Ej: 30"
@@ -514,12 +688,17 @@ const BadgeGrantModal: React.FC<BadgeGrantModalProps> = ({
         {/* Comment */}
         <div className="space-y-2">
           <label className="block text-sm font-medium text-gray-700">
-            Comentario (opcional)
+            {requiresRecognitionReason
+              ? 'Motivo del reconocimiento (obligatorio)'
+              : 'Comentario (opcional)'}
           </label>
           <textarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="Añade un comentario sobre este reconocimiento..."
+            placeholder={requiresRecognitionReason
+              ? 'Explica brevemente por qué recibe este reconocimiento...'
+              : 'Añade un comentario sobre este reconocimiento...'}
+            maxLength={500}
             rows={3}
             className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"
           />
@@ -529,11 +708,15 @@ const BadgeGrantModal: React.FC<BadgeGrantModalProps> = ({
         <div className={`p-3 rounded-lg ${getBadgeColor(badgeConfig.color)}`}>
           <div className="font-semibold mb-1">Impacto:</div>
           <ul className="text-sm space-y-1">
-            <li>• +{effectiveXp} XP para esta insignia{useCustomXp ? ' (personalizado)' : ''}</li>
+            <li>• +{effectiveXp} XP para {badgeConfig.name}{useCustomXp ? ' (personalizado)' : ''}</li>
             {badgeConfig.affects_ranking ? (
-              <li className="font-bold text-green-700">• ✅ Suma al ranking (xp_total)</li>
+              <li className="font-bold text-green-700">
+                • ✅ El XP nuevo suma al Ranking Global y al Ranking del Curso
+              </li>
             ) : (
-              <li className="text-gray-600">• Solo para nivel de maestría</li>
+              <li className="text-gray-600">
+                • Se registra en el XP de este valor; no suma a los rankings del curso
+              </li>
             )}
           </ul>
         </div>
@@ -549,7 +732,11 @@ const BadgeGrantModal: React.FC<BadgeGrantModalProps> = ({
           </button>
           <button
             onClick={() => onGrant(effectiveXp, comment || undefined)}
-            disabled={granting || (useCustomXp && (customXpValue === '' || parseInt(customXpValue) <= 0))}
+            disabled={
+              granting ||
+              !effectiveXpIsValid ||
+              (requiresRecognitionReason && comment.trim().length < 3)
+            }
             className={`flex-1 px-4 py-2 rounded-lg text-white font-medium disabled:opacity-50 ${
               badgeConfig.color === 'blue' ? 'bg-blue-600 hover:bg-blue-700' :
               badgeConfig.color === 'yellow' ? 'bg-yellow-600 hover:bg-yellow-700' :

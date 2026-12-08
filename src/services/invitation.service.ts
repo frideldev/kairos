@@ -313,7 +313,6 @@ export const invitationService = {
           created_at: serverTimestamp(),
           updated_at: serverTimestamp()
         };
-        transaction.set(userRef, userData);
       }
 
       const worldRef = doc(db, 'worlds', invitation.world_id);
@@ -331,7 +330,6 @@ export const invitationService = {
         'courses',
         courseId ?? '__no_course__'
       );
-      const courseRef = courseId ? doc(db, 'courses', courseId) : null;
       const [worldSnapshot, worldMembershipSnapshot, courseMembershipSnapshot] =
         await Promise.all([
           transaction.get(worldRef),
@@ -343,13 +341,9 @@ export const invitationService = {
       if (!worldSnapshot.exists() || worldSnapshot.data().is_active !== true) {
         throw new Error('El mundo de esta invitación ya no está activo.');
       }
-      const courseSnapshot = courseRef ? await transaction.get(courseRef) : null;
-      if (courseId && (
-        !courseSnapshot?.exists() ||
-        courseSnapshot.data().is_active !== true ||
-        courseSnapshot.data().world_id !== invitation.world_id
-      )) {
-        throw new Error('El curso de esta invitación ya no está activo en el mundo indicado.');
+
+      if (!userSnapshot.exists()) {
+        transaction.set(userRef, userData);
       }
 
       const worldMembershipData = {

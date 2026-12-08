@@ -1,9 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
-import { Lightbulb, Heart, MessageSquare, Loader, Zap } from 'lucide-react';
+import { Lightbulb, Heart, MessageSquare, Loader } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { InsigniaService } from '../../services/insignia.service';
-import type { GrantManualXPData, BadgeType } from '../../types/soft-skill.types';
+import { courseEvaluationService } from '../../services/course-evaluation.service';
+import { SoftSkillService } from '../../services/soft-skill.service';
+import { courseValueService } from '../../services/course-value.service';
+import { courseService } from '../../services/course.service';
+import type { GrantManualXPData } from '../../types/soft-skill.types';
+import type { CourseValueSetting } from '../../types/course-value.types';
 import { enrollmentService } from '../../services/enrollment.service';
 import { userService } from '../../services/user.service';
 
@@ -13,6 +18,14 @@ interface Student {
   email: string;
 }
 
+const SYSTEM_VALUE_IDS = new Set([
+  'puntualidad',
+  'innovacion',
+  'resiliencia',
+  'responsabilidad',
+  'proactividad'
+]);
+
 export const ManualXPGrant: React.FC = () => {
   const { courseId } = useParams<{ courseId: string }>();
   const { userProfile } = useAuth();
@@ -20,11 +33,19 @@ export const ManualXPGrant: React.FC = () => {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingStudents, setLoadingStudents] = useState(true);
+  const [evaluatingStudentId, setEvaluatingStudentId] = useState<string | null>(null);
+  const [configuredValues, setConfiguredValues] = useState<CourseValueSetting[]>([]);
+  const [rankingValueId, setRankingValueId] = useState('');
+  const [configuredValuesError, setConfiguredValuesError] = useState('');
+  const [showConfiguredValueModal, setShowConfiguredValueModal] = useState(false);
+  const [configuredValueId, setConfiguredValueId] = useState('');
+  const [configuredXPAmount, setConfiguredXPAmount] = useState<5 | 15 | 25>(5);
+  const [configuredReason, setConfiguredReason] = useState('');
+  const [configuredComment, setConfiguredComment] = useState('');
 
   // Modal states
   const [showInnovacionModal, setShowInnovacionModal] = useState(false);
   const [showResilienciaModal, setShowResilienciaModal] = useState(false);
-  const [showProactividadModal, setShowProactividadModal] = useState(false);
 
   // Form states
   const [innovacionLevel, setInnovacionLevel] = useState<'estandar' | 'disruptivo'>('estandar');
@@ -71,6 +92,37 @@ export const ManualXPGrant: React.FC = () => {
       loadStudents();
     }
   }, [courseId, loadStudents]);
+
+  useEffect(() => {
+    let active = true;
+    const loadConfiguredValues = async () => {
+      if (!courseId) return;
+      try {
+        setConfiguredValuesError('');
+        const [settings, course] = await Promise.all([
+          courseValueService.getForCourse(courseId),
+          courseService.getById(courseId)
+        ]);
+        if (!active) return;
+        setRankingValueId(course?.ranking_value_id ?? '');
+        const availableValues = settings.filter(
+          setting => setting.is_active && !SYSTEM_VALUE_IDS.has(setting.value_id)
+        );
+        setConfiguredValues(availableValues);
+        setConfiguredValueId(current => availableValues.some(
+          setting => setting.value_id === current
+        ) ? current : availableValues[0]?.value_id ?? '');
+      } catch (error) {
+        console.error('Error loading configured values for manual XP:', error);
+        if (active) {
+          setConfiguredValuesError('No se pudieron cargar los valores activos del curso.');
+        }
+      }
+    };
+
+    void loadConfiguredValues();
+    return () => { active = false; };
+  }, [courseId]);
 
   const handleGrantInnovacion = async () => {
     if (!selectedStudent) return;
@@ -147,38 +199,67 @@ export const ManualXPGrant: React.FC = () => {
     }
   };
 
-  const handleGrantProactividad = async () => {
-    if (!selectedStudent) return;
-    
-    if (!userProfile?.id || !userProfile?.world_id) {
-      alert('Error: No se pudo obtener la información del docente');
+  const handleRegisterEvaluation = async (student: Student) => {
+    if (!courseId || !userProfile?.id) {
+      alert('No se pudo obtener el curso o la información del docente.');
+      return;
+    }
+    if (!window.confirm(
+      `¿Registrar la evaluación actual de ${student.full_name}? Se guardará una copia de la configuración y el resultado sin modificar evaluaciones anteriores.`
+    )) {
+      return;
+    }
+
+    try {
+      setEvaluatingStudentId(student.id);
+      const evaluation = await courseEvaluationService.recordForStudent(
+        courseId,
+        student.id,
+        userProfile.id
+      );
+      alert(`Evaluación registrada: ${evaluation.total_score.toFixed(2)} / 100.`);
+    } catch (error) {
+      console.error('Error registering course evaluation:', error);
+      alert(error instanceof Error
+        ? error.message
+        : 'No se pudo registrar la evaluación del estudiante.');
+    } finally {
+      setEvaluatingStudentId(null);
+    }
+  };
+
+  const handleGrantConfiguredValueXP = async () => {
+    const value = configuredValues.find(
+      setting => setting.value_id === configuredValueId
+    );
+    if (!selectedStudent || !courseId || !userProfile?.id || !value) {
+      alert('Selecciona un estudiante y un valor activo del curso.');
       return;
     }
 
     try {
       setLoading(true);
-
-      const data: GrantManualXPData = {
+      await SoftSkillService.grantConfiguredValueXP({
         student_id: selectedStudent.id,
-        course_id: courseId!,
-        world_id: userProfile.world_id,
-        skill_type: 'proactividad' as BadgeType,
-        xp_amount: 5,
+        course_id: courseId,
+        value_id: value.value_id,
+        xp_amount: configuredXPAmount,
         granted_by: userProfile.id,
-        recognition_reason: recognitionReason.trim() || undefined,
-        comment: comment.trim() || undefined
-      };
-
-      await InsigniaService.grantManualBadge(data);
-
-      alert('¡5 XP de Pro-actividad otorgados exitosamente! ✅ Suma al ranking');
-      setShowProactividadModal(false);
-      setComment('');
-      setRecognitionReason('');
+        recognition_reason: configuredReason,
+        comment: configuredComment
+      });
+      const rankingMessage = rankingValueId === value.value_id
+        ? ' Este XP suma al Ranking Global y al Ranking del Curso.'
+        : ' Este valor no está seleccionado para los rankings.';
+      alert(`¡${configuredXPAmount} XP de ${value.name_snapshot} otorgados!${rankingMessage}`);
+      setShowConfiguredValueModal(false);
       setSelectedStudent(null);
+      setConfiguredXPAmount(5);
+      setConfiguredReason('');
+      setConfiguredComment('');
     } catch (error) {
-      console.error('Error granting proactividad XP:', error);
-      alert('Error al otorgar XP');
+      console.error('Error granting XP for configured value:', error);
+      alert(error instanceof Error ? error.message : 'No se pudo otorgar XP al valor.');
     } finally {
       setLoading(false);
     }
@@ -194,10 +275,14 @@ export const ManualXPGrant: React.FC = () => {
         <ul className="text-sm text-blue-800 space-y-1">
           <li>• <strong>Innovación</strong>: Evalúa la calidad de las soluciones (5 XP estándar / 15 XP disruptivo) - <span className="text-gray-600">Solo maestría</span></li>
           <li>• <strong>Resiliencia</strong>: Reconoce esfuerzo y persistencia (5 XP básico / 25 XP destacado) - <span className="text-gray-600">Solo maestría</span></li>
-          <li>• <strong className="text-green-700">⚡ Pro-actividad</strong>: Iniciativa y participación activa (5 XP) - <span className="font-bold text-green-700">¡Suma al ranking!</span></li>
           <li>• Los comentarios son <strong>opcionales</strong> pero ayudan a documentar</li>
         </ul>
       </div>
+      {configuredValuesError && (
+        <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">
+          {configuredValuesError}
+        </p>
+      )}
 
       {/* Student Grid */}
       {loadingStudents ? (
@@ -237,15 +322,28 @@ export const ManualXPGrant: React.FC = () => {
                   </button>
                 </div>
                 
+                {configuredValues.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStudent(student);
+                      setConfiguredValueId(configuredValues[0].value_id);
+                      setShowConfiguredValueModal(true);
+                    }}
+                    className="w-full rounded-lg border border-indigo-300 px-3 py-2 text-sm font-medium text-indigo-800 hover:bg-indigo-50"
+                  >
+                    Otorgar XP a otro valor del curso
+                  </button>
+                )}
                 <button
-                  onClick={() => {
-                    setSelectedStudent(student);
-                    setShowProactividadModal(true);
-                  }}
-                  className="w-full bg-gradient-to-r from-green-500 to-green-600 text-white px-3 py-2 rounded-lg hover:from-green-600 hover:to-green-700 flex items-center justify-center gap-2 text-sm font-semibold shadow-md"
+                  type="button"
+                  onClick={() => void handleRegisterEvaluation(student)}
+                  disabled={evaluatingStudentId !== null}
+                  className="w-full border border-blue-300 text-blue-800 px-3 py-2 rounded-lg hover:bg-blue-50 disabled:opacity-60 text-sm font-medium"
                 >
-                  <Zap className="w-4 h-4" />
-                  ⚡ Pro-actividad (+5 XP al Ranking)
+                  {evaluatingStudentId === student.id
+                    ? 'Registrando evaluación...'
+                    : 'Registrar evaluación actual'}
                 </button>
               </div>
             </div>
@@ -464,84 +562,121 @@ export const ManualXPGrant: React.FC = () => {
         </div>
       )}
 
-      {/* Pro-actividad Modal */}
-      {showProactividadModal && selectedStudent && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 max-w-md w-full">
-            <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">
-              <Zap className="w-6 h-6 text-green-500" />
-              ⚡ Otorgar XP de Pro-actividad
+      {showConfiguredValueModal && selectedStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={event => {
+              event.preventDefault();
+              void handleGrantConfiguredValueXP();
+            }}
+            className="w-full max-w-lg space-y-4 rounded-lg bg-white p-6"
+          >
+            <h2 className="text-xl font-bold text-gray-900">
+              Reconocer un valor configurado
             </h2>
-            
-            <p className="text-gray-700 mb-4">
-              <strong>{selectedStudent.full_name}</strong>
+            <p className="text-sm text-gray-700">
+              Estudiante: <strong>{selectedStudent.full_name}</strong>
             </p>
-
-            {/* XP Fijo con destaque de ranking */}
-            <div className="bg-gradient-to-r from-green-50 to-emerald-50 border-2 border-green-300 rounded-lg p-4 mb-4">
-              <div className="flex items-center justify-between mb-2">
-                <div>
-                  <p className="font-bold text-green-900">Pro-actividad</p>
-                  <p className="text-sm text-green-700">Iniciativa y participación activa</p>
-                </div>
-                <span className="text-3xl font-bold text-green-600">+5 XP</span>
-              </div>
-              <div className="mt-3 pt-3 border-t border-green-200">
-                <p className="text-xs font-bold text-green-800 flex items-center gap-2">
-                  <span className="text-base">✅</span>
-                  Este XP SUMA AL RANKING (xp_total)
-                </p>
-              </div>
+            <div>
+              <label
+                htmlFor="configured-value"
+                className="mb-1 block text-sm font-medium text-gray-700"
+              >
+                Valor activo del curso
+              </label>
+              <select
+                id="configured-value"
+                value={configuredValueId}
+                onChange={event => setConfiguredValueId(event.target.value)}
+                required
+                className="w-full rounded-lg border border-gray-300 px-3 py-2"
+              >
+                {configuredValues.map(value => (
+                  <option key={value.value_id} value={value.value_id}>
+                    {value.name_snapshot}
+                  </option>
+                ))}
+              </select>
             </div>
-
-            {/* Criterios */}
-            <div className="bg-gray-50 rounded-lg p-3 mb-4">
-              <p className="text-xs font-medium text-gray-700 mb-2">Reconoce cuando el estudiante:</p>
-              <ul className="text-xs text-gray-600 space-y-1">
-                <li>• Toma iniciativa en actividades de clase</li>
-                <li>• Participa activamente en discusiones</li>
-                <li>• Ayuda a compañeros sin que se lo pidan</li>
-                <li>• Propone ideas o mejoras</li>
-                <li>• Se adelanta a las tareas</li>
-              </ul>
-            </div>
-
-            {/* Motivo Opcional */}
-            <div className="mb-4">
-              <label className="block text-sm font-medium mb-2">
-                <MessageSquare className="w-4 h-4 inline mr-1" />
-                Motivo (opcional)
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium text-gray-700">
+                XP que se acreditará solo a este valor
+              </legend>
+              <div className="flex gap-3">
+                {([5, 15, 25] as const).map(amount => (
+                  <label key={amount} className="flex items-center gap-2 rounded border px-3 py-2">
+                    <input
+                      type="radio"
+                      name="configured-value-xp"
+                      value={amount}
+                      checked={configuredXPAmount === amount}
+                      onChange={() => setConfiguredXPAmount(amount)}
+                    />
+                    {amount} XP
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div>
+              <label
+                htmlFor="configured-value-reason"
+                className="mb-1 block text-sm font-medium text-gray-700"
+              >
+                Motivo (obligatorio)
               </label>
               <textarea
-                value={recognitionReason}
-                onChange={(e) => setRecognitionReason(e.target.value)}
-                placeholder="¿Qué iniciativa o participación destacó?"
-                className="w-full border rounded-lg px-3 py-2"
+                id="configured-value-reason"
+                value={configuredReason}
+                onChange={event => setConfiguredReason(event.target.value)}
+                minLength={3}
+                maxLength={500}
+                required
                 rows={3}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2"
               />
             </div>
-
+            <div>
+              <label
+                htmlFor="configured-value-comment"
+                className="mb-1 block text-sm font-medium text-gray-700"
+              >
+                Comentario adicional (opcional)
+              </label>
+              <textarea
+                id="configured-value-comment"
+                value={configuredComment}
+                onChange={event => setConfiguredComment(event.target.value)}
+                maxLength={500}
+                rows={2}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2"
+              />
+            </div>
+            <p className="rounded bg-indigo-50 p-3 text-xs text-indigo-900">
+              Este XP alimenta la evaluación del curso, no modifica XP total ni rankings.
+            </p>
             <div className="flex gap-2">
               <button
+                type="button"
                 onClick={() => {
-                  setShowProactividadModal(false);
-                  setRecognitionReason('');
+                  setShowConfiguredValueModal(false);
                   setSelectedStudent(null);
+                  setConfiguredReason('');
+                  setConfiguredComment('');
                 }}
-                className="flex-1 px-4 py-2 border rounded-lg hover:bg-gray-50"
+                className="flex-1 rounded border px-4 py-2 text-gray-700 hover:bg-gray-50"
                 disabled={loading}
               >
                 Cancelar
               </button>
               <button
-                onClick={handleGrantProactividad}
-                className="flex-1 px-4 py-2 bg-gradient-to-r from-green-500 to-green-600 text-white rounded-lg hover:from-green-600 hover:to-green-700 disabled:opacity-50 font-semibold"
-                disabled={loading}
+                type="submit"
+                className="flex-1 rounded bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                disabled={loading || configuredValues.length === 0}
               >
-                {loading ? 'Otorgando...' : '⚡ Otorgar 5 XP'}
+                {loading ? 'Otorgando…' : `Otorgar ${configuredXPAmount} XP`}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </div>

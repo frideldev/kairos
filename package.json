@@ -1,7 +1,7 @@
 {
   "name": "kairos",
   "private": true,
-  "version": "3.3.0",
+  "version": "4.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,9 +9,13 @@
     "build:prod": "tsc -b && vite build --mode production",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:unit": "node --test scripts/migrate-world-memberships.test.mjs",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-kairos-phase1 \"node --test scripts/firestore-rules.test.mjs\"",
+    "test:unit": "node --test scripts/migrate-world-memberships.test.mjs scripts/migrate-course-team-memberships.test.mjs scripts/migrate-daily-mission-audiences.test.mjs scripts/migrate-mission-task-audiences.test.mjs scripts/migration-safety.test.mjs scripts/entrepreneurship-thermometer.test.mjs scripts/educational-evaluation.test.mjs scripts/educational-mastery.test.mjs scripts/course-value-dashboard.test.mjs scripts/course-streak.test.mjs scripts/course-xp-ranking.test.mjs scripts/asertiva-xp-import.test.mjs scripts/migrate-daily-mission-course-xp.test.mjs scripts/tv-panel.test.mjs",
+    "build:rules": "node scripts/build-firestore-rules.mjs",
+    "test:rules": "npm run build:rules && firebase emulators:exec --only firestore --project demo-kairos-phase1 \"node --test scripts/firestore-rules.test.mjs\"",
     "test": "npm run test:unit && npm run test:rules",
+    "migrate:daily-mission-audiences": "node scripts/migrate-daily-mission-audiences.mjs",
+    "migrate:mission-task-audiences": "node scripts/migrate-mission-task-audiences.mjs",
+    "migrate:daily-mission-course-xp": "node scripts/migrate-daily-mission-course-xp.mjs",
     "env:dev": "cp .env.example .env && echo '✅ Configurado para desarrollo (localhost)'",
     "env:prod": "cp .env.production .env && echo '✅ Configurado para producción (kairos.merakisys.com)'"
   },
@@ -25,7 +29,8 @@
     "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-router-dom": "^7.9.6"
+    "react-router-dom": "^7.9.6",
+    "web-vitals": "^4.2.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

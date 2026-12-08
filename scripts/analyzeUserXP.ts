@@ -49,7 +49,7 @@ interface ProgressRecord {
   xp_earned: number;
   approval_status: string | null;
   status: string;
-  completed_at: any;
+  completed_at: unknown;
   mission_xp_awarded?: number;
 }
 

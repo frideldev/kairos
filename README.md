@@ -4,7 +4,7 @@
   # 🎓 Kairos
   ### Sistema de Gestión Educativa Gamificado
   
-  [![Version](https://img.shields.io/badge/version-1.1.6-blue.svg)](https://github.com/yourusername/kairos)
+  [![Version](https://img.shields.io/badge/version-4.0.0-blue.svg)](https://github.com/yourusername/kairos)
   [![License](https://img.shields.io/badge/license-Proprietary-red.svg)]()
   [![React](https://img.shields.io/badge/React-19.2-61DAFB?logo=react)](https://react.dev/)
   [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript)](https://www.typescriptlang.org/)

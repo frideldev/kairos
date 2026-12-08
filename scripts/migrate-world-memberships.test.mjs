@@ -154,6 +154,97 @@ test('is idempotent for matching memberships and blocks conflicting records', ()
   assert.match(mismatchedDocumentPath.conflicts[0], /La membresía existente no coincide/);
 });
 
+test('preserves explicitly approved inactive world memberships without changing them', () => {
+  const plan = buildWorldMembershipMigrationPlan({
+    worlds: [{ id: 'world-1', category: 'educativo' }],
+    users: [{
+      id: 'student-1',
+      role: 'estudiante',
+      world_id: 'world-1',
+      is_active: true
+    }],
+    memberships: [{
+      user_id: 'student-1',
+      world_id: 'world-1',
+      role: 'estudiante',
+      is_active: false
+    }],
+    categoryAssignments: {},
+    preserveInactiveMemberships: [{
+      user_id: 'student-1',
+      world_id: 'world-1'
+    }]
+  });
+
+  assert.deepEqual(plan.membershipCreates, []);
+  assert.deepEqual(plan.courseMembershipCreates, []);
+  assert.deepEqual(plan.preservedInactiveMemberships, [{
+    user_id: 'student-1',
+    world_id: 'world-1'
+  }]);
+  assert.deepEqual(plan.conflicts, []);
+});
+
+test('blocks active legacy enrollments for explicitly preserved inactive world memberships', () => {
+  const plan = buildWorldMembershipMigrationPlan({
+    worlds: [{ id: 'world-1', category: 'educativo' }],
+    users: [{
+      id: 'student-1',
+      role: 'estudiante',
+      world_id: 'world-1',
+      is_active: true
+    }],
+    memberships: [{
+      user_id: 'student-1',
+      world_id: 'world-1',
+      role: 'estudiante',
+      is_active: false
+    }],
+    courses: [{ id: 'course-1', world_id: 'world-1' }],
+    enrollments: [{
+      id: 'enrollment-1',
+      user_id: 'student-1',
+      course_id: 'course-1',
+      is_active: true
+    }],
+    categoryAssignments: {},
+    preserveInactiveMemberships: [{
+      user_id: 'student-1',
+      world_id: 'world-1'
+    }]
+  });
+
+  assert.deepEqual(plan.courseMembershipCreates, []);
+  assert.equal(plan.conflicts.length, 1);
+  assert.match(plan.conflicts[0], /contradice una membresía de mundo preservada inactiva/);
+});
+
+test('rejects inactive-membership exceptions that do not match an existing inactive record', () => {
+  const plan = buildWorldMembershipMigrationPlan({
+    worlds: [{ id: 'world-1', category: 'educativo' }],
+    users: [{
+      id: 'student-1',
+      role: 'estudiante',
+      world_id: 'world-1',
+      is_active: true
+    }],
+    memberships: [{
+      user_id: 'student-1',
+      world_id: 'world-1',
+      role: 'estudiante',
+      is_active: true
+    }],
+    categoryAssignments: {},
+    preserveInactiveMemberships: [{
+      user_id: 'student-1',
+      world_id: 'world-1'
+    }]
+  });
+
+  assert.equal(plan.conflicts.length, 1);
+  assert.match(plan.conflicts[0], /excepción no corresponde a una membresía inactiva válida/);
+});
+
 test('rejects unknown worlds, invalid categories and category changes', () => {
   const plan = buildWorldMembershipMigrationPlan({
     worlds: [

@@ -1,64 +1,89 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
 import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import PrivateRoute from './components/PrivateRoute';
-import Layout from './components/Layout/Layout';
-import PublicLanding from './pages/PublicLanding';
 import { useAuth } from './hooks/useAuth';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import CompleteProfile from './pages/CompleteProfile';
-import PendingApproval from './pages/PendingApproval';
-import Dashboard from './pages/Dashboard';
+const Layout = lazy(() => import('./components/Layout/Layout'));
+const PublicLanding = lazy(() => import('./pages/PublicLanding'));
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const CompleteProfile = lazy(() => import('./pages/CompleteProfile'));
+const PendingApproval = lazy(() => import('./pages/PendingApproval'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
 
 // Admin Pages
-import AdminDashboard from './pages/Admin/Dashboard';
-import WorldsList from './pages/Admin/WorldsList';
-import WorldForm from './pages/Admin/WorldForm';
-import DocentesList from './pages/Admin/DocentesList';
-import DocenteForm from './pages/Admin/DocenteForm';
-import DocentesPendientes from './pages/Admin/DocentesPendientes';
-import AdminCoursesList from './pages/Admin/CoursesList';
-import AdminCourseForm from './pages/Admin/CourseForm';
-import AdminStudents from './pages/Admin/Students';
-import Invitations from './pages/Invitations';
-import InvitationAccept from './pages/InvitationAccept';
+const AdminDashboard = lazy(() => import('./pages/Admin/Dashboard'));
+const WorldsList = lazy(() => import('./pages/Admin/WorldsList'));
+const WorldForm = lazy(() => import('./pages/Admin/WorldForm'));
+const DocentesList = lazy(() => import('./pages/Admin/DocentesList'));
+const DocenteForm = lazy(() => import('./pages/Admin/DocenteForm'));
+const DocentesPendientes = lazy(() => import('./pages/Admin/DocentesPendientes'));
+const AdminCoursesList = lazy(() => import('./pages/Admin/CoursesList'));
+const AdminCourseForm = lazy(() => import('./pages/Admin/CourseForm'));
+const ValueCatalog = lazy(() => import('./pages/Admin/ValueCatalog'));
+const EducationalEvaluationTable = lazy(() => import('./pages/Admin/EducationalEvaluationTable'));
+const EntrepreneurshipThermometerSettings = lazy(() => import('./pages/Admin/EntrepreneurshipThermometerSettings'));
+const AdminStudents = lazy(() => import('./pages/Admin/Students'));
+const GamingPlugins = lazy(() => import('./pages/Admin/GamingPlugins'));
+const AsertivaXPImport = lazy(() => import('./pages/Admin/AsertivaXPImport'));
+const Invitations = lazy(() => import('./pages/Invitations'));
+const InvitationAccept = lazy(() => import('./pages/InvitationAccept'));
 
 // Docente Pages
-import DocenteDashboard from './pages/Docente/Dashboard';
-import CursosList from './pages/Docente/CursosList';
-import CursoForm from './pages/Docente/CursoForm';
-import CursoDetail from './pages/Docente/CursoDetail';
-import CourseStudents from './pages/Docente/CourseStudents';
-import AllMissions from './pages/Docente/AllMissions';
-import MissionsList from './pages/Docente/MissionsList';
-import MissionForm from './pages/Docente/MissionForm';
-import MissionDetail from './pages/Docente/MissionDetail';
-import Monitoreo from './pages/Docente/Monitoreo';
-import SyndicatesManagement from './pages/Docente/SyndicatesManagement';
-import RecompensasMisiones from './pages/Docente/RecompensasMisiones';
-import { SessionManagement } from './pages/Docente/SessionManagement';
-import { ManualXPGrant } from './pages/Docente/ManualXPGrant';
+const DocenteDashboard = lazy(() => import('./pages/Docente/Dashboard'));
+const CursosList = lazy(() => import('./pages/Docente/CursosList'));
+const CursoForm = lazy(() => import('./pages/Docente/CursoForm'));
+const CursoDetail = lazy(() => import('./pages/Docente/CursoDetail'));
+const CourseStudents = lazy(() => import('./pages/Docente/CourseStudents'));
+const AllMissions = lazy(() => import('./pages/Docente/AllMissions'));
+const MissionsList = lazy(() => import('./pages/Docente/MissionsList'));
+const MissionForm = lazy(() => import('./pages/Docente/MissionForm'));
+const MissionDetail = lazy(() => import('./pages/Docente/MissionDetail'));
+const Monitoreo = lazy(() => import('./pages/Docente/Monitoreo'));
+const TvPanel = lazy(() => import('./pages/Docente/TvPanel'));
+const SyndicatesManagement = lazy(() => import('./pages/Docente/SyndicatesManagement'));
+const RecompensasMisiones = lazy(() => import('./pages/Docente/RecompensasMisiones'));
+const SessionManagement = lazy(() =>
+  import('./pages/Docente/SessionManagement').then(module => ({
+    default: module.SessionManagement
+  }))
+);
+const ManualXPGrant = lazy(() =>
+  import('./pages/Docente/ManualXPGrant').then(module => ({
+    default: module.ManualXPGrant
+  }))
+);
+const GamingCourse = lazy(() => import('./pages/Docente/GamingCourse'));
+const JustificacionesPanel = lazy(() => import('./pages/Docente/JustificacionesPanel'));
+const BitacoraPanel = lazy(() => import('./pages/Docente/BitacoraPanel'));
 
 // Estudiante Pages
-import EstudianteDashboard from './pages/Estudiante/Dashboard';
-import EstudianteProfile from './pages/Estudiante/Profile';
-import CursosDisponibles from './pages/Estudiante/CursosDisponibles';
-import EstudianteCursoDetail from './pages/Estudiante/CursoDetail';
-import EstudianteMisionesList from './pages/Estudiante/MisionesList';
-import EstudianteMisionDetail from './pages/Estudiante/MisionDetail';
-import EstudianteRankingGlobal from './pages/Estudiante/RankingGlobal';
-import EstudianteRankingCurso from './pages/Estudiante/RankingCurso';
-import SindicatosDisponibles from './pages/Estudiante/SindicatosDisponibles';
-import MiSindicato from './pages/Estudiante/MiSindicato';
-import Badges from './pages/Estudiante/Badges';
-import { QRScanner } from './pages/Estudiante/QRScanner';
-import { SoftSkillsDashboard } from './pages/Estudiante/SoftSkillsDashboard';
-import BitacoraPage from './pages/Estudiante/Bitacora';
-import MisJustificaciones from './pages/Estudiante/MisJustificaciones';
-import JustificacionesPanel from './pages/Docente/JustificacionesPanel';
-import BitacoraPanel from './pages/Docente/BitacoraPanel';
-import CourseModuleGate from './components/Courses/CourseModuleGate';
+const EstudianteDashboard = lazy(() => import('./pages/Estudiante/Dashboard'));
+const EstudianteProfile = lazy(() => import('./pages/Estudiante/Profile'));
+const CursosDisponibles = lazy(() => import('./pages/Estudiante/CursosDisponibles'));
+const EstudianteCursoDetail = lazy(() => import('./pages/Estudiante/CursoDetail'));
+const StudentGamingCourse = lazy(() => import('./pages/Estudiante/GamingCourse'));
+const EstudianteMisionesList = lazy(() => import('./pages/Estudiante/MisionesList'));
+const EstudianteMisionDetail = lazy(() => import('./pages/Estudiante/MisionDetail'));
+const EstudianteRankingGlobal = lazy(() => import('./pages/Estudiante/RankingGlobal'));
+const EstudianteRankingCurso = lazy(() => import('./pages/Estudiante/RankingCurso'));
+const SindicatosDisponibles = lazy(() => import('./pages/Estudiante/SindicatosDisponibles'));
+const MiSindicato = lazy(() => import('./pages/Estudiante/MiSindicato'));
+const Badges = lazy(() => import('./pages/Estudiante/Badges'));
+const QRScanner = lazy(() =>
+  import('./pages/Estudiante/QRScanner').then(module => ({
+    default: module.QRScanner
+  }))
+);
+const SoftSkillsDashboard = lazy(() =>
+  import('./pages/Estudiante/SoftSkillsDashboard').then(module => ({
+    default: module.SoftSkillsDashboard
+  }))
+);
+const BitacoraPage = lazy(() => import('./pages/Estudiante/Bitacora'));
+const MisJustificaciones = lazy(() => import('./pages/Estudiante/MisJustificaciones'));
+const CourseModuleGate = lazy(() => import('./components/Courses/CourseModuleGate'));
 import { NotificationProvider } from './contexts/NotificationContext';
 
 function AdminOnlyRoute() {
@@ -95,6 +120,11 @@ function App() {
     <Router>
       <AuthProvider>
         <NotificationProvider>
+          <Suspense fallback={
+            <div className="min-h-screen flex items-center justify-center bg-gradient-soft" role="status" aria-label="Cargando página">
+              <div className="spinner w-12 h-12 border-4 border-primary-200 border-t-primary-600" />
+            </div>
+          }>
           <Routes>
           {/* Public Routes */}
           <Route path="/login" element={<Login />} />
@@ -114,6 +144,9 @@ function App() {
           {/* Public landing and protected application */}
           <Route path="/" element={<RootRoute />}>
             <Route index element={<PublicLanding />} />
+            <Route element={<PrivateRoute><DocenteOnlyRoute /></PrivateRoute>}>
+              <Route path="docente/cursos/:courseId/panel-tv" element={<TvPanel />} />
+            </Route>
             <Route element={<PrivateRoute><Layout /></PrivateRoute>}>
             {/* Dashboard genérico */}
             <Route path="dashboard" element={<Dashboard />} />
@@ -132,6 +165,11 @@ function App() {
               <Route path="invitaciones" element={<Invitations />} />
               <Route path="cursos" element={<AdminCoursesList />} />
               <Route path="cursos/:id/edit" element={<AdminCourseForm />} />
+              <Route path="valores" element={<ValueCatalog />} />
+              <Route path="evaluacion" element={<EducationalEvaluationTable />} />
+              <Route path="termometro" element={<EntrepreneurshipThermometerSettings />} />
+              <Route path="gaming/plugins" element={<GamingPlugins />} />
+              <Route path="xp/asertiva" element={<AsertivaXPImport />} />
             </Route>
 
             {/* Docente Routes */}
@@ -146,6 +184,9 @@ function App() {
               } />
               <Route path="cursos/:courseId/soft-skills" element={
                 <CourseModuleGate module="softSkills"><ManualXPGrant /></CourseModuleGate>
+              } />
+              <Route path="cursos/:courseId/gaming" element={
+                <CourseModuleGate module="gaming"><GamingCourse /></CourseModuleGate>
               } />
               <Route path="cursos/:id/editar" element={<CursoForm />} />
               <Route path="cursos/:courseId/estudiantes" element={<CourseStudents />} />
@@ -177,6 +218,9 @@ function App() {
               <Route path="perfil" element={<EstudianteProfile />} />
               <Route path="cursos" element={<CursosDisponibles />} />
               <Route path="cursos/:id" element={<EstudianteCursoDetail />} />
+              <Route path="cursos/:courseId/gaming" element={
+                <CourseModuleGate module="gaming"><StudentGamingCourse /></CourseModuleGate>
+              } />
               <Route path="misiones" element={<EstudianteMisionesList />} />
               <Route path="misiones/:id" element={<EstudianteMisionDetail />} />
               <Route path="ranking" element={
@@ -204,6 +248,7 @@ function App() {
           {/* Default Routes */}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
+        </Suspense>
         </NotificationProvider>
       </AuthProvider>
     </Router>

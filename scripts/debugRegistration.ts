@@ -8,7 +8,7 @@
  */
 
 import { initializeApp } from 'firebase/app';
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, deleteUser } from 'firebase/auth';
+import { getAuth, createUserWithEmailAndPassword, deleteUser } from 'firebase/auth';
 import { getFirestore, doc, getDoc, collection, query, where, getDocs, setDoc } from 'firebase/firestore';
 
 // Firebase Config
@@ -125,10 +125,13 @@ async function testRegistrationProcess() {
     console.log('- ✅ Sincronización UID verificada');
     console.log('- ✅ Consulta por email funciona');
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('\n❌ Error durante la prueba:');
-    console.error('Código de error:', error.code);
-    console.error('Mensaje:', error.message);
+    const details = typeof error === 'object' && error !== null
+      ? error as { code?: unknown; message?: unknown }
+      : null;
+    console.error('Código de error:', details?.code);
+    console.error('Mensaje:', details?.message ?? String(error));
   }
 }
 

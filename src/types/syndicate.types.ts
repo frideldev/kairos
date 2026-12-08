@@ -8,6 +8,7 @@ export interface Syndicate {
   max_members: number;
   total_xp: number;
   is_active: boolean;
+  member_count?: number;
   created_at: Timestamp;
   updated_at: Timestamp;
 }

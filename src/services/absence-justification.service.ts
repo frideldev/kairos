@@ -3,7 +3,6 @@ import {
   doc,
   addDoc,
   updateDoc,
-  getDoc,
   getDocs,
   query,
   where,
@@ -15,10 +14,9 @@ import type {
   AbsenceJustification,
   CreateAbsenceJustification,
 } from '../types/absence-justification.types';
+import { StreakService } from './streak.service';
 
 const COLL = 'absence_justifications';
-const USERS = 'users';
-const ACTIVITY_LOG_MAX = 60;
 
 export class AbsenceJustificationService {
   /**
@@ -41,6 +39,7 @@ export class AbsenceJustificationService {
     if (data.protects_streak) {
       await AbsenceJustificationService._markDayJustified(
         data.student_id,
+        data.course_id,
         data.absence_date
       );
     }
@@ -118,34 +117,9 @@ export class AbsenceJustificationService {
    */
   private static async _markDayJustified(
     studentId: string,
+    courseId: string,
     date: string
   ): Promise<void> {
-    const userRef = doc(db, USERS, studentId);
-    const snap = await getDoc(userRef);
-    if (!snap.exists()) return;
-
-    const userData = snap.data();
-    const log: Array<{
-      date: string;
-      triggers: string[];
-      justified: boolean;
-      shield_used: boolean;
-    }> = [...(userData.streak_data?.activity_log ?? [])];
-
-    const idx = log.findIndex(e => e.date === date);
-    if (idx >= 0) {
-      log[idx] = { ...log[idx], justified: true };
-    } else {
-      log.push({ date, triggers: [], justified: true, shield_used: false });
-    }
-
-    const sorted = log
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, ACTIVITY_LOG_MAX);
-
-    await updateDoc(userRef, {
-      'streak_data.activity_log': sorted,
-      updated_at: Timestamp.now(),
-    });
+    await StreakService.markDayJustified(studentId, courseId, date);
   }
 }

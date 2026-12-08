@@ -195,3 +195,15 @@ Si necesitas ayuda:
 
 **Fecha de creación**: Diciembre 26, 2025
 **Estado**: Listo para producción ✅
+
+## Generación de firestore.rules
+
+`firestore.rules` es un archivo generado desde `firestore.rules.src`, sin comentarios ni indentación. Esta compactación solo reduce el tamaño del texto enviado; **no reduce el tamaño del ejecutable compilado por Firebase** ni demuestra que las reglas sean desplegables. `npm run build:rules` genera el archivo, y `npm run test:rules` valida su comportamiento en el emulador.
+
+### Estado del límite compilado
+
+El límite de Firebase es de menos de `256000` bytes compilados. Se refactorizaron validaciones repetidas manteniendo sus condiciones y se publicó el ruleset `projects/kairos-bcc81/rulesets/916f8f34-0a81-4f1b-b58e-cdacb9e3ebd6` en la release de Firestore. La API aceptó la publicación y luego se verificó que el contenido activo coincide con `firestore.rules`; esa aceptación confirma que el ruleset actual cumple el límite.
+
+Antes de publicar, `npm run test:rules` pasó las 54 pruebas y el dry-run remoto compiló las reglas. Durante los intentos hubo `503 UNAVAILABLE` en solicitudes a la API de Rules; es un error de disponibilidad distinto del límite de compilación. Cuando la compilación excedía el límite, Firebase respondió primero `400 INVALID_ARGUMENT` con el tamaño real y la CLI luego mostraba `409` al intentar crear una release existente. Si aparece un `503`, reintenta; no lo uses como indicador del tamaño.
+
+Mantén las validaciones de autorización al modificar las reglas; cambios futuros deben pasar `npm run test:rules` y el dry-run antes de publicar.

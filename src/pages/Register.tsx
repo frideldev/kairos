@@ -1,12 +1,11 @@
 import { Link } from 'react-router-dom';
 import { Mail } from 'lucide-react';
-import logo from '../assets/isotipo.png';
 
 export default function Register() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-gradient-soft px-4 py-12">
       <section className="card-lg relative z-10 w-full max-w-md text-center">
-        <img src={logo} alt="Kairos" className="mx-auto mb-5 h-20 w-20" />
+        <img src="/isotipo.png" alt="Kairos" className="mx-auto mb-5 h-20 w-20" />
         <h1 className="text-3xl font-bold text-gray-900">Únete a Kairos</h1>
         <p className="mt-3 text-sm text-gray-600">
           Las cuentas nuevas se crean mediante una invitación para asignar el rol y el curso correctos.

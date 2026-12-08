@@ -117,10 +117,13 @@ async function testGoogleLoginProcess() {
     console.log('- ✅ Creación de perfil con UID correcto');
     console.log('- ✅ Sincronización UID verificada');
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('\n❌ Error durante la verificación:');
-    console.error('Código de error:', error.code);
-    console.error('Mensaje:', error.message);
+    const details = typeof error === 'object' && error !== null
+      ? error as { code?: unknown; message?: unknown }
+      : null;
+    console.error('Código de error:', details?.code);
+    console.error('Mensaje:', details?.message ?? String(error));
   }
 }
 

@@ -46,15 +46,24 @@ export function StagesList({ course }: StagesListProps) {
   const loadStages = useCallback(async () => {
     try {
       setLoading(true);
-      const raw = await stageService.getByCourseIdWithStatus(course.id);
+      const [raw, courseMissions] = await Promise.all([
+        stageService.getByCourseIdWithStatus(course.id),
+        missionService.getByCourseId(course.id)
+      ]);
 
-      // Enriquecer con conteo de misiones
-      const enriched: StageWithMissions[] = await Promise.all(
-        raw.map(async s => {
-          const missions = await missionService.getByStageId(s.id);
-          return { ...s, mission_count: missions.length };
-        })
-      );
+      const missionCounts = new Map<string, number>();
+      courseMissions.forEach(mission => {
+        if (mission.stage_id) {
+          missionCounts.set(
+            mission.stage_id,
+            (missionCounts.get(mission.stage_id) ?? 0) + 1
+          );
+        }
+      });
+      const enriched: StageWithMissions[] = raw.map(stage => ({
+        ...stage,
+        mission_count: missionCounts.get(stage.id) ?? 0
+      }));
 
       setStages(enriched);
 
@@ -63,7 +72,7 @@ export function StagesList({ course }: StagesListProps) {
       const ids = new Set(pairs.flat());
       setOverlaps(ids);
     } catch (err) {
-      console.error('Error loading stages:', err);
+      console.error('Error loading stages and mission counts:', err);
     } finally {
       setLoading(false);
     }

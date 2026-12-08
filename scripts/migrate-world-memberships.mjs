@@ -27,10 +27,12 @@ export function buildWorldMembershipMigrationPlan({
   courses = [],
   enrollments = [],
   courseMemberships = [],
-  categoryAssignments
+  categoryAssignments,
+  preserveInactiveMemberships = []
 }) {
   const worldById = new Map(worlds.map(world => [world.id, world]));
   const courseById = new Map(courses.map(course => [course.id, course]));
+  const userById = new Map(users.map(user => [user.id, user]));
   const userIds = new Set(users.map(user => user.id));
   const membershipByPath = new Map(
     memberships.map(membership => [
@@ -41,8 +43,49 @@ export function buildWorldMembershipMigrationPlan({
   const worldCategoryUpdates = [];
   const membershipCreates = [];
   const courseMembershipCreates = [];
+  const preservedInactiveMemberships = [];
   const conflicts = [];
   let skippedUsers = 0;
+  const preserveInactiveKeys = new Set();
+
+  for (const membership of preserveInactiveMemberships) {
+    if (
+      !membership ||
+      typeof membership.user_id !== 'string' ||
+      typeof membership.world_id !== 'string'
+    ) {
+      conflicts.push('Excepción de membresía inactiva mal formada.');
+      continue;
+    }
+
+    const key = `${membership.world_id}/${membership.user_id}`;
+    if (preserveInactiveKeys.has(key)) {
+      conflicts.push(`Excepción de membresía inactiva duplicada: ${key}`);
+      continue;
+    }
+    preserveInactiveKeys.add(key);
+
+    const user = userById.get(membership.user_id);
+    const existing = membershipByPath.get(key);
+    if (
+      !user ||
+      user.world_id !== membership.world_id ||
+      user.is_active === false ||
+      !existing ||
+      existing.user_id !== membership.user_id ||
+      existing.world_id !== membership.world_id ||
+      existing.role !== user.role ||
+      existing.is_active !== false
+    ) {
+      conflicts.push(`La excepción no corresponde a una membresía inactiva válida: ${key}`);
+      continue;
+    }
+
+    preservedInactiveMemberships.push({
+      user_id: membership.user_id,
+      world_id: membership.world_id
+    });
+  }
 
   for (const [worldId, category] of Object.entries(categoryAssignments)) {
     if (!worldById.has(worldId)) {
@@ -113,6 +156,16 @@ export function buildWorldMembershipMigrationPlan({
       existing.role !== expectedMembership.role ||
       existing.is_active !== expectedMembership.is_active
     ) {
+      if (
+        preserveInactiveKeys.has(`${world.id}/${user.id}`) &&
+        existing.user_id === expectedMembership.user_id &&
+        existing.world_id === expectedMembership.world_id &&
+        existing.role === expectedMembership.role &&
+        existing.is_active === false &&
+        expectedMembership.is_active === true
+      ) {
+        continue;
+      }
       conflicts.push(`La membresía existente no coincide para el usuario ${user.id}`);
     }
   }
@@ -132,6 +185,13 @@ export function buildWorldMembershipMigrationPlan({
       continue;
     }
     const key = `${enrollment.user_id}/${enrollment.course_id}`;
+    const user = userById.get(enrollment.user_id);
+    if (preserveInactiveKeys.has(`${user?.world_id}/${enrollment.user_id}`)) {
+      conflicts.push(
+        `La matrícula activa ${key} contradice una membresía de mundo preservada inactiva.`
+      );
+      continue;
+    }
     const existingEnrollment = activeEnrollmentPairs.get(key);
     if (
       !existingEnrollment ||
@@ -178,6 +238,7 @@ export function buildWorldMembershipMigrationPlan({
     worldCategoryUpdates,
     membershipCreates,
     courseMembershipCreates,
+    preservedInactiveMemberships,
     skippedUsers,
     conflicts
   };
@@ -285,12 +346,21 @@ function parseArguments(args) {
       options.apply = true;
     } else if (argument === '--confirm-production') {
       options.confirmProduction = true;
-    } else if (argument === '--project' || argument === '--categories') {
+    } else if (
+      argument === '--project' ||
+      argument === '--categories' ||
+      argument === '--preserve-inactive-memberships'
+    ) {
       const value = args[index + 1];
       if (!value || value.startsWith('--')) {
         throw new Error(`Falta el valor para ${argument}`);
       }
-      options[argument === '--project' ? 'projectId' : 'categoriesPath'] = value;
+      const optionName = {
+        '--project': 'projectId',
+        '--categories': 'categoriesPath',
+        '--preserve-inactive-memberships': 'preserveInactiveMembershipsPath'
+      }[argument];
+      options[optionName] = value;
       index += 1;
     } else if (argument === '--help') {
       options.help = true;
@@ -364,7 +434,7 @@ async function main() {
   const options = parseArguments(process.argv.slice(2));
   if (options.help) {
     console.log(
-      'Uso: node scripts/migrate-world-memberships.mjs --project <id> --categories <json> [--apply] [--confirm-production]'
+      'Uso: node scripts/migrate-world-memberships.mjs --project <id> --categories <json> [--preserve-inactive-memberships <json>] [--apply] [--confirm-production]'
     );
     console.log('Sin --apply solo muestra una simulación; nunca cambia datos.');
     return;
@@ -380,12 +450,18 @@ async function main() {
   const categoryAssignments = JSON.parse(
     await readFile(options.categoriesPath, 'utf8')
   );
+  const preserveInactiveMemberships = options.preserveInactiveMembershipsPath
+    ? JSON.parse(await readFile(options.preserveInactiveMembershipsPath, 'utf8'))
+    : [];
   if (
     !categoryAssignments ||
     typeof categoryAssignments !== 'object' ||
     Array.isArray(categoryAssignments)
   ) {
     throw new Error('El archivo de categorías debe ser un objeto JSON de worldId a categoría.');
+  }
+  if (!Array.isArray(preserveInactiveMemberships)) {
+    throw new Error('Las excepciones de membresía deben ser un arreglo JSON de user_id y world_id.');
   }
 
   const app = initializeApp({
@@ -409,7 +485,8 @@ async function main() {
     courses,
     enrollments,
     courseMemberships,
-    categoryAssignments
+    categoryAssignments,
+    preserveInactiveMemberships
   });
 
   console.log(JSON.stringify({
@@ -418,6 +495,7 @@ async function main() {
     worldCategoryUpdates: plan.worldCategoryUpdates.length,
     membershipCreates: plan.membershipCreates.length,
     courseMembershipCreates: plan.courseMembershipCreates.length,
+    preservedInactiveMemberships: plan.preservedInactiveMemberships.length,
     skippedUsers: plan.skippedUsers,
     conflicts: plan.conflicts
   }, null, 2));
@@ -431,7 +509,46 @@ async function main() {
   }
 
   await applyPlan(db, plan);
-  console.log('Migración terminada. Puede ejecutarse otra vez para verificar idempotencia.');
+  const [
+    verifiedWorldsData,
+    verifiedUsersData,
+    verifiedMembershipsData,
+    verifiedCoursesData,
+    verifiedEnrollmentsData,
+    verifiedCourseMembershipsData
+  ] = await Promise.all([
+    readAllPages(db.collection('worlds')),
+    readAllPages(db.collection('users')),
+    readMemberships(db),
+    readAllPages(db.collection('courses')),
+    readAllPages(db.collection('enrollments')),
+    readCourseMemberships(db)
+  ]);
+  const verifiedPlan = buildWorldMembershipMigrationPlan({
+    worlds: verifiedWorldsData,
+    users: verifiedUsersData,
+    memberships: verifiedMembershipsData,
+    courses: verifiedCoursesData,
+    enrollments: verifiedEnrollmentsData,
+    courseMemberships: verifiedCourseMembershipsData,
+    categoryAssignments,
+    preserveInactiveMemberships
+  });
+  if (
+    verifiedPlan.conflicts.length > 0 ||
+    verifiedPlan.worldCategoryUpdates.length > 0 ||
+    verifiedPlan.membershipCreates.length > 0 ||
+    verifiedPlan.courseMembershipCreates.length > 0
+  ) {
+    throw new Error('La verificación posterior detectó categorías o membresías pendientes.');
+  }
+  console.log(JSON.stringify({
+    verifiedWorlds: verifiedWorldsData.length,
+    verifiedWorldMemberships: verifiedMembershipsData.length,
+    verifiedActiveCourseMemberships:
+      verifiedCourseMembershipsData.filter(item => item.is_active === true).length,
+    conflicts: verifiedPlan.conflicts
+  }, null, 2));
 }
 
 if (

@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Flame, Trophy, Calendar, ArrowLeft, BookOpen,
@@ -10,6 +10,7 @@ import { DailyMissionService } from '../../services/daily-mission.service';
 import { localDateStr } from '../../utils/dateLocal';
 import { courseService } from '../../services/course.service';
 import { userService } from '../../services/user.service';
+import { StreakService } from '../../services/streak.service';
 import StreakHeatmap from '../../components/Bitacora/StreakHeatmap';
 import ShieldPanel from '../../components/Bitacora/ShieldPanel';
 import type { DailyMission, DailyMissionCompletion } from '../../types/daily-mission.types';
@@ -316,7 +317,10 @@ const MissionCard: React.FC<MissionCardProps> = ({ mission, completion, onComple
   const isDone = completion && completion.approval_status !== 'rejected';
   const isPending = completion?.approval_status === 'pending_approval';
   const isRejected = completion?.approval_status === 'rejected';
-  const canRetry = isRejected && (completion?.retry_count ?? 0) < 2;
+  const canRetry = isRejected &&
+    (completion?.retry_count ?? 0) < 2 &&
+    mission.student_can_submit !== false;
+  const canSubmit = mission.student_can_submit !== false && (!isDone || canRetry);
 
   const statusIcon = isDone && !isPending
     ? <CheckCircle className="w-5 h-5 text-green-500" />
@@ -351,7 +355,7 @@ const MissionCard: React.FC<MissionCardProps> = ({ mission, completion, onComple
           <div className="flex items-center gap-2 flex-wrap mb-1">
             <span className="font-semibold text-gray-900 dark:text-white text-sm">{mission.title}</span>
             <span className={`text-xs px-2 py-0.5 rounded-full ${VALUE_COLORS[mission.value_tag] ?? 'bg-gray-100 text-gray-600'}`}>
-              {mission.value_tag}
+              {mission.value_name_snapshot ?? mission.value_tag}
             </span>
             <span className="text-xs text-gray-400">{TYPE_LABELS[mission.type] ?? mission.type}</span>
           </div>
@@ -387,7 +391,7 @@ const MissionCard: React.FC<MissionCardProps> = ({ mission, completion, onComple
           )}
 
           {/* Form section */}
-          {(!isDone || canRetry) && (
+          {canSubmit && (
             isFutureDate ? null :
             isPastDate && !mission.allow_late_submission ? (
               <p className="text-xs text-gray-400 dark:text-gray-500 text-center py-2 italic">
@@ -429,6 +433,7 @@ export default function BitacoraPage() {
   const [selectedCourseId, setSelectedCourseId] = useState(courseId ?? '');
   const [missions, setMissions] = useState<DailyMission[]>([]);
   const [completions, setCompletions] = useState<DailyMissionCompletion[]>([]);
+  const [streak, setStreak] = useState<StreakData | null>(null);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState('');
 
@@ -456,7 +461,43 @@ export default function BitacoraPage() {
     if (nd <= today) { setSelectedDate(nd); setFeedback(''); }
   };
 
-  const streak: StreakData | undefined = userProfile?.streak_data;
+  const loadData = useCallback(async (date: string) => {
+    if (!selectedCourseId || !currentUser) return;
+    setLoading(true);
+    try {
+      const c = await DailyMissionService.getCompletionsByUser(currentUser.uid, selectedCourseId);
+      const m = await DailyMissionService.getStudentMissionsByCourseAndDate(
+        selectedCourseId,
+        date,
+        currentUser.uid,
+        c.map(completion => completion.daily_mission_id)
+      );
+      setMissions(m);
+      setCompletions(c);
+    } catch (e) {
+      console.error('Bitácora loadData error:', e);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentUser, selectedCourseId]);
+
+  useEffect(() => {
+    let active = true;
+    if (!currentUser || !selectedCourseId) {
+      setStreak(null);
+      return;
+    }
+    void StreakService.getStreakData(currentUser.uid, selectedCourseId)
+      .then(data => {
+        if (active) setStreak(data);
+      })
+      .catch(error => {
+        console.error('Bitacora streak load error:', error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser, selectedCourseId]);
 
   // Load enrolled courses and sync profile
   useEffect(() => {
@@ -472,30 +513,12 @@ export default function BitacoraPage() {
       const initial = courseId ?? enrolled[0]?.id ?? '';
       setSelectedCourseId(initial);
     })();
-  }, [currentUser?.uid]);
+  }, [currentUser, courseId]);
 
   // Load missions + completions when course or selected date changes
   useEffect(() => {
-    if (!selectedCourseId || !currentUser) return;
     loadData(selectedDate);
-  }, [selectedCourseId, currentUser?.uid, selectedDate]);
-
-  const loadData = async (date: string) => {
-    if (!selectedCourseId || !currentUser) return;
-    setLoading(true);
-    try {
-      const [m, c] = await Promise.all([
-        DailyMissionService.getMissionsByCourseAndDate(selectedCourseId, date),
-        DailyMissionService.getCompletionsByUser(currentUser.uid, selectedCourseId)
-      ]);
-      setMissions(m);
-      setCompletions(c);
-    } catch (e) {
-      console.error('Bitácora loadData error:', e);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [loadData, selectedDate]);
 
   const handleComplete = async (mission: DailyMission, data: FormState) => {
     if (!currentUser) return;
@@ -511,10 +534,12 @@ export default function BitacoraPage() {
 
     setFeedback(res.message);
     if (res.success) {
-      // Refresh streak data in profile
       await refreshUserProfile();
       const profile = await userService.getById(currentUser.uid);
       setUserProfile(profile);
+      if (selectedCourseId) {
+        setStreak(await StreakService.getStreakData(currentUser.uid, selectedCourseId));
+      }
       await loadData(selectedDate);
     }
   };
@@ -609,12 +634,14 @@ export default function BitacoraPage() {
       {streak && currentUser && userProfile && (
         <ShieldPanel
           userId={currentUser.uid}
+          courseId={selectedCourseId}
           streak={streak}
           userXP={userProfile.xp_total ?? 0}
           onUpdated={async () => {
             await refreshUserProfile();
             const profile = await userService.getById(currentUser.uid);
             setUserProfile(profile);
+            setStreak(await StreakService.getStreakData(currentUser.uid, selectedCourseId));
           }}
         />
       )}

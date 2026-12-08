@@ -4,6 +4,7 @@ import { progressService } from '../services/progress.service';
 import { taskService } from '../services/task.service';
 import { userService } from '../services/user.service';
 import { missionService } from '../services/mission.service';
+import { courseTeamMembershipService } from '../services/course-team-membership.service';
 import { usePagination } from '../hooks/usePagination';
 import PaginationControls from './PaginationControls';
 import type { Progress } from '../types/progress.types';
@@ -117,12 +118,18 @@ export default function AprobacionXP({ courseId, docenteId }: AprobacionXPProps)
   const handleApprove = async (pending: PendingApproval) => {
     try {
       setProcessingId(pending.progress.id);
+      const membership = pending.mission.syndicate_xp
+        ? await courseTeamMembershipService.getForStudent(
+          pending.student.id,
+          pending.mission.course_id
+        )
+        : null;
 
       await progressService.approveTask(
         pending.progress.id,
         pending.student.id,
         pending.task.xp_value,
-        pending.student.syndicate_id || null,
+        membership?.syndicate_id || null,
         !!pending.mission.syndicate_xp,
         docenteId
       );

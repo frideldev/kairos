@@ -51,6 +51,10 @@ export interface AttendanceRecord {
   student_id: string;
   course_id: string;
   world_id: string;
+  status?: 'active' | 'voided';
+  last_adjustment_id?: string;
+  last_adjustment_reason?: string;
+  last_adjusted_by?: string;
   
   // Información de asistencia
   scanned_at: Timestamp;
@@ -60,6 +64,8 @@ export interface AttendanceRecord {
   // Metadata
   created_at: Timestamp;
 }
+
+export type AttendanceAdjustmentAction = 'void' | 'correct_punctuality';
 
 /**
  * 🆕 Registro de asistencia con información del estudiante
@@ -88,9 +94,10 @@ export interface ScanQRResponse {
   xp_earned: number;
   message: string;
   session_info?: {
+    session_id: string;
     title: string;
     course_name: string;
     scanned_at: Date;
   };
-  debugInfo?: any; // 🐛 Info de debug para desarrollo
+  debugInfo?: Record<string, unknown> | null;
 }

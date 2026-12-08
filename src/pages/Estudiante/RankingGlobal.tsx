@@ -20,8 +20,10 @@ import { progressService } from '../../services/progress.service';
 import { missionService } from '../../services/mission.service';
 import { cachedFetch, CACHE_TTL } from '../../utils/sessionCache';
 import LeaderboardTable from '../../components/LeaderboardTable';
+import TeamLeaderboard from '../../components/TeamLeaderboard';
 import type { User } from '../../types/user.types';
 import type { Course } from '../../types/course.types';
+import { isCourseModuleEnabled } from '../../constants/courseModules';
 
 interface LeaderboardEntry {
   user: User;
@@ -429,6 +431,17 @@ export default function EstudianteRankingGlobal() {
         title="Ranking"
         emptyMessage="No hay estudiantes en el ranking"
       />
+      {selectedCourseId && userProfile?.world_id && currentUser?.uid && (
+        <TeamLeaderboard
+          courseId={selectedCourseId}
+          worldId={userProfile.world_id}
+          currentUserId={currentUser.uid}
+          enabled={isCourseModuleEnabled(
+            enrolledCourses.find(course => course.id === selectedCourseId)?.modules,
+            'teams'
+          )}
+        />
+      )}
     </div>
   );
 }

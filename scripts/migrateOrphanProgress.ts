@@ -44,7 +44,6 @@ interface Task {
   mission_id: string;
   title: string;
   order: number;
-  [key: string]: any;
 }
 
 interface Progress {
@@ -54,7 +53,6 @@ interface Progress {
   mission_id: string;
   status: string;
   approval_status?: string;
-  [key: string]: any;
 }
 
 async function migrateOrphanProgress(missionId: string) {
@@ -122,7 +120,7 @@ async function migrateOrphanProgress(missionId: string) {
           // Buscar la primera tarea que no tenga progreso para este usuario
           let targetTask: Task | undefined;
           
-          for (const [order, task] of Array.from(tasksByOrder.entries()).sort((a, b) => a[0] - b[0])) {
+          for (const [, task] of Array.from(tasksByOrder.entries()).sort((a, b) => a[0] - b[0])) {
             const hasProgress = allProgress.some(
               p => p.user_id === progress.user_id && p.task_id === task.id
             );

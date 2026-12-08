@@ -2,20 +2,25 @@ import {
   collection, 
   doc, 
   getDocs, 
-  addDoc,
   query, 
   where, 
   Timestamp,
   runTransaction,
-  increment
+  type Transaction
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { getSoftSkillXPDocumentId } from '../utils/course-value-xp';
 import type { 
   SoftSkillXP, 
   SoftSkillLog, 
   BadgeType,
   GrantManualXPData
 } from '../types/soft-skill.types';
+import {
+  applyConfiguredValueRankingAward,
+  prepareConfiguredValueRankingAward
+} from './course-xp.service';
+import { mapCourseValueXPByStudent } from '../utils/course-value-xp';
 
 /**
  * Configuración de badges/insignias
@@ -27,7 +32,6 @@ export interface BadgeConfig {
   color: string;
   description: string;
   xp_amount: number;
-  affects_ranking: boolean; // ✨ Nueva propiedad clave
 }
 
 /**
@@ -40,8 +44,7 @@ export const BADGES_CONFIG: Record<BadgeType, BadgeConfig> = {
     icon: '⏰',
     color: 'blue',
     description: 'Asistencia puntual a clases',
-    xp_amount: 5,
-    affects_ranking: false // ❌ NO suma al ranking
+    xp_amount: 5
   },
   innovacion: {
     type: 'innovacion',
@@ -49,8 +52,7 @@ export const BADGES_CONFIG: Record<BadgeType, BadgeConfig> = {
     icon: '💡',
     color: 'yellow',
     description: 'Soluciones creativas y disruptivas',
-    xp_amount: 15, // o 5 según nivel
-    affects_ranking: false // ❌ NO suma al ranking
+    xp_amount: 15
   },
   resiliencia: {
     type: 'resiliencia',
@@ -58,8 +60,7 @@ export const BADGES_CONFIG: Record<BadgeType, BadgeConfig> = {
     icon: '🦾',
     color: 'purple',
     description: 'Superación de obstáculos',
-    xp_amount: 25,
-    affects_ranking: false // ❌ NO suma al ranking
+    xp_amount: 25
   },
   proactividad: {
     type: 'proactividad',
@@ -67,8 +68,7 @@ export const BADGES_CONFIG: Record<BadgeType, BadgeConfig> = {
     icon: '⚡',
     color: 'green',
     description: 'Iniciativa y participación activa',
-    xp_amount: 5,
-    affects_ranking: true // ✅ SÍ suma al ranking
+    xp_amount: 5
   },
   responsabilidad: {
     type: 'responsabilidad',
@@ -76,15 +76,12 @@ export const BADGES_CONFIG: Record<BadgeType, BadgeConfig> = {
     icon: '🎯',
     color: 'orange',
     description: 'Entrega de misiones a tiempo',
-    xp_amount: 5,
-    affects_ranking: false // ❌ NO suma al ranking
+    xp_amount: 5
   }
 };
 
 /**
- * Servicio para gestionar insignias con lógica dual
- * - Soft Skills (Puntualidad, Innovación, Resiliencia): NO afectan xp_total
- * - Pro-actividad: SÍ afecta xp_total (ranking)
+ * Servicio para otorgar XP a valores del curso.
  */
 export class InsigniaService {
   private static XP_COLLECTION = 'soft_skills_xp';
@@ -94,6 +91,7 @@ export class InsigniaService {
    * Obtener o crear registro de XP de una badge
    */
   private static async getOrCreateXPRecord(
+    transaction: Transaction,
     studentId: string,
     courseId: string,
     worldId: string,
@@ -109,16 +107,19 @@ export class InsigniaService {
       );
 
       const querySnapshot = await getDocs(q);
-
-      if (!querySnapshot.empty) {
-        const doc = querySnapshot.docs[0];
+      const xpRef = querySnapshot.docs[0]?.ref ?? doc(
+        db,
+        this.XP_COLLECTION,
+        getSoftSkillXPDocumentId(studentId, courseId, badgeType)
+      );
+      const xpSnapshot = await transaction.get(xpRef);
+      if (xpSnapshot.exists()) {
         return {
-          id: doc.id,
-          ...doc.data()
+          id: xpSnapshot.id,
+          ...xpSnapshot.data()
         } as SoftSkillXP;
       }
 
-      // Crear nuevo registro
       const newRecord: Omit<SoftSkillXP, 'id'> = {
         student_id: studentId,
         course_id: courseId,
@@ -129,11 +130,10 @@ export class InsigniaService {
         created_at: Timestamp.now(),
         updated_at: Timestamp.now()
       };
-
-      const docRef = await addDoc(collection(db, this.XP_COLLECTION), newRecord);
+      transaction.set(xpRef, newRecord);
 
       return {
-        id: docRef.id,
+        id: xpRef.id,
         ...newRecord
       };
     } catch (error) {
@@ -184,14 +184,27 @@ export class InsigniaService {
   }
 
   /**
-   * Otorgar insignia manualmente
-   * ✨ LÓGICA DUAL: Solo pro-actividad suma al xp_total
+   * Otorgar XP manual a una insignia heredada.
    */
   static async grantManualBadge(data: GrantManualXPData): Promise<void> {
     try {
+      const badgeConfig = BADGES_CONFIG[data.skill_type];
+      const logRef = doc(collection(db, this.LOG_COLLECTION));
+
       await runTransaction(db, async (transaction) => {
+        const rankingAward = await prepareConfiguredValueRankingAward(
+          transaction,
+          data.student_id,
+          data.course_id,
+          data.skill_type,
+          data.xp_amount,
+          logRef.id,
+          data.granted_by
+        );
+
         // 1. Obtener o crear registro de badge
         const xpRecord = await this.getOrCreateXPRecord(
+          transaction,
           data.student_id,
           data.course_id,
           data.world_id,
@@ -203,8 +216,6 @@ export class InsigniaService {
         const xpRef = doc(db, this.XP_COLLECTION, xpRecord.id);
 
         // 3. Actualizar según tipo de badge
-        const badgeConfig = BADGES_CONFIG[data.skill_type];
-
         if (data.skill_type === 'innovacion') {
           const totalEvaluations = (xpRecord.metadata.total_evaluations || 0) + 1;
           const estandarCount = (xpRecord.metadata.estandar_count || 0) + 
@@ -232,19 +243,8 @@ export class InsigniaService {
           });
         }
 
-        // 4. ✨ CLAVE: Solo pro-actividad actualiza xp_total (ranking)
-        if (badgeConfig.affects_ranking) {
-          const userRef = doc(db, 'users', data.student_id);
-          transaction.update(userRef, {
-            xp_total: increment(data.xp_amount)
-          });
-          console.log(`✅ Pro-actividad: ${data.xp_amount} XP sumado al ranking`);
-        } else {
-          console.log(`ℹ️ ${badgeConfig.name}: ${data.xp_amount} XP NO sumado al ranking (solo maestría)`);
-        }
-
-        // 5. Crear log de auditoría (filtrar campos undefined)
-        const context: any = {};
+        // Crear log de auditoría (filtrar campos undefined)
+        const context: SoftSkillLog['context'] = {};
         
         // Solo agregar campos que tengan valor
         if (data.innovation_level) context.innovation_level = data.innovation_level;
@@ -258,6 +258,7 @@ export class InsigniaService {
           course_id: data.course_id,
           world_id: data.world_id,
           skill_type: data.skill_type,
+          xp_record_id: xpRecord.id,
           xp_earned: data.xp_amount,
           granted_by: data.granted_by,
           granted_at: Timestamp.now(),
@@ -265,11 +266,14 @@ export class InsigniaService {
           created_at: Timestamp.now()
         };
 
-        const logRef = doc(collection(db, this.LOG_COLLECTION));
         transaction.set(logRef, logData);
+        applyConfiguredValueRankingAward(
+          transaction,
+          rankingAward,
+          data.xp_amount
+        );
       });
 
-      const badgeConfig = BADGES_CONFIG[data.skill_type];
       console.log(`✅ Badge ${badgeConfig.name} otorgado exitosamente`);
     } catch (error) {
       console.error('Error granting badge:', error);
@@ -317,13 +321,19 @@ export class InsigniaService {
     badgeType: BadgeType
   ): Promise<number> {
     try {
-      const xpRecord = await this.getOrCreateXPRecord(
-        studentId,
-        courseId,
-        '', // worldId no es crítico aquí
-        badgeType
-      );
-      return xpRecord.total_xp;
+      const snapshot = await getDocs(query(
+        collection(db, this.XP_COLLECTION),
+        where('student_id', '==', studentId),
+        where('course_id', '==', courseId),
+        where('skill_type', '==', badgeType)
+      ));
+      return snapshot.docs.reduce((total, record) => {
+        const xp = record.data().total_xp;
+        if (typeof xp !== 'number' || !Number.isFinite(xp) || xp < 0) {
+          throw new Error(`El acumulado de ${badgeType} no es válido.`);
+        }
+        return total + xp;
+      }, 0);
     } catch (error) {
       console.error('Error getting badge XP:', error);
       return 0;
@@ -333,10 +343,10 @@ export class InsigniaService {
   /**
    * Obtener todos los badges de un estudiante
    */
-  static async getAllBadges(
+  static async getAllCourseValueXP(
     studentId: string,
     courseId: string
-  ): Promise<Record<BadgeType, number>> {
+  ): Promise<Record<string, number>> {
     try {
       const q = query(
         collection(db, this.XP_COLLECTION),
@@ -345,25 +355,14 @@ export class InsigniaService {
       );
 
       const querySnapshot = await getDocs(q);
-      
-      const badgesXP: Partial<Record<BadgeType, number>> = {};
-      
-      querySnapshot.docs.forEach(doc => {
-        const data = doc.data() as SoftSkillXP;
-        badgesXP[data.skill_type] = data.total_xp;
-      });
-
-      // Inicializar todos los badges en 0 si no existen
-      return {
-        puntualidad: badgesXP.puntualidad || 0,
-        innovacion: badgesXP.innovacion || 0,
-        resiliencia: badgesXP.resiliencia || 0,
-        responsabilidad: badgesXP.responsabilidad || 0,
-        proactividad: badgesXP.proactividad || 0
-      };
+      const xpByValue = mapCourseValueXPByStudent(
+        querySnapshot.docs.map(record => record.data() as SoftSkillXP),
+        [studentId]
+      ).get(studentId);
+      return Object.fromEntries(xpByValue ?? []);
     } catch (error) {
-      console.error('Error getting all badges:', error);
-      throw new Error('No se pudieron obtener los badges');
+      console.error('Error getting course value XP:', error);
+      throw new Error('No se pudo obtener el XP de los valores del curso.');
     }
   }
 }

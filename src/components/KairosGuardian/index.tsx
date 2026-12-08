@@ -182,5 +182,7 @@ export default function KairosGuardian({
 }
 
 // ─── Exportaciones adicionales ──────────────────────────────────────────────
+// Los metadatos y helpers se exportan aquí por compatibilidad con consumidores existentes.
+// eslint-disable-next-line react-refresh/only-export-components
 export { getGuardianPhase, getXpToNextPhase, GUARDIAN_META };
 export type { GuardianType };

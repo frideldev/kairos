@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import type { ClassSession, ScanQRResponse } from '../types/class-session.types';
+import { enrollmentService } from './enrollment.service';
 import { nanoid } from 'nanoid';
 import QRCode from 'qrcode';
 
@@ -169,29 +170,41 @@ export class ClassSessionService {
   /**
    * Obtener sesión por token de QR
    */
-  static async getSessionByToken(qrToken: string): Promise<ClassSession | null> {
+  static async getSessionByToken(qrToken: string, studentId: string): Promise<ClassSession | null> {
     try {
-      const q = query(
-        collection(db, this.COLLECTION),
-        where('qr_token', '==', qrToken),
-        where('status', '==', 'active')
-      );
-
-      const querySnapshot = await getDocs(q);
-
-      if (querySnapshot.empty) {
-        return null;
-      }
-
-      const sessionDoc = querySnapshot.docs[0];
-      return {
-        id: sessionDoc.id,
-        ...sessionDoc.data()
-      } as ClassSession;
+      return await this.findActiveSessionForStudent('qr_token', qrToken, studentId);
     } catch (error) {
       console.error('Error getting session by token:', error);
       throw new Error('No se pudo validar el código QR');
     }
+  }
+
+  private static async findActiveSessionForStudent(
+    field: 'qr_token' | 'session_code',
+    value: string,
+    studentId: string
+  ): Promise<ClassSession | null> {
+    const enrollments = await enrollmentService.getUserEnrollments(studentId);
+    const courseIds = [...new Set(enrollments.map(enrollment => enrollment.course_id))];
+
+    const snapshots = await Promise.all(courseIds.map(courseId => getDocs(query(
+      collection(db, this.COLLECTION),
+      where('course_id', '==', courseId),
+      where(field, '==', value),
+      where('status', '==', 'active')
+    ))));
+
+    for (const snapshot of snapshots) {
+      if (!snapshot.empty) {
+        const sessionDoc = snapshot.docs[0];
+        return {
+          id: sessionDoc.id,
+          ...sessionDoc.data()
+        } as ClassSession;
+      }
+    }
+
+    return null;
   }
 
   /**
@@ -278,9 +291,9 @@ export class ClassSessionService {
    * Validar si un QR es válido para escanear
    * Soporta sistema nuevo (deadline absoluta) y viejo (duración relativa)
    */
-  static async validateQRToken(qrToken: string): Promise<ScanQRResponse> {
+  static async validateQRToken(qrToken: string, studentId: string): Promise<ScanQRResponse> {
     try {
-      const session = await this.getSessionByToken(qrToken);
+      const session = await this.getSessionByToken(qrToken, studentId);
 
       if (!session) {
         return {
@@ -342,6 +355,7 @@ export class ClassSessionService {
         xp_earned: xpEarned,
         message: message,
         session_info: {
+          session_id: session.id,
           title: session.title,
           course_name: '', // Se completará en el servicio de asistencia
           scanned_at: now.toDate()
@@ -430,20 +444,15 @@ export class ClassSessionService {
   /**
    * Buscar sesión activa por su código corto de 6 dígitos
    */
-  static async getSessionByCode(sessionCode: string): Promise<ClassSession | null> {
+  static async getSessionByCode(
+    sessionCode: string,
+    studentId: string
+  ): Promise<ClassSession | null> {
     try {
-      const q = query(
-        collection(db, this.COLLECTION),
-        where('session_code', '==', sessionCode),
-        where('status', '==', 'active')
-      );
-      const snap = await getDocs(q);
-      if (snap.empty) return null;
-      const d = snap.docs[0];
-      return { id: d.id, ...d.data() } as ClassSession;
+      return await this.findActiveSessionForStudent('session_code', sessionCode, studentId);
     } catch (error) {
       console.error('Error getting session by code:', error);
-      return null;
+      throw new Error('No se pudo validar el código de asistencia');
     }
   }
 

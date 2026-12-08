@@ -1,5 +1,6 @@
 import {
   addDoc,
+  collection,
   updateDoc,
   doc,
   getDoc,
@@ -16,6 +17,7 @@ import { progressCollection, serverTimestamp, toTimestamp, db } from '../config/
 import type { Progress, CreateProgressData, UpdateProgressData } from '../types/progress.types';
 import { SoftSkillService } from './soft-skill.service';
 import { StreakService } from './streak.service';
+import { courseXPEntry, courseXPEntryRef } from './course-xp.service';
 
 /** Contexto para actualizar el badge de Responsabilidad al completar una tarea */
 export interface ResponsabilidadCtx {
@@ -102,29 +104,65 @@ export const progressService = {
     syndicateXpEnabled: boolean,
     responsabilidadCtx?: ResponsabilidadCtx
   ): Promise<void> {
+    const progressRef = doc(progressCollection, progressId);
+    const progressSnapshot = await getDoc(progressRef);
+    if (!progressSnapshot.exists()) throw new Error('No se encontró el progreso de la tarea.');
+    const missionSnapshot = await getDoc(doc(db, 'missions', progressSnapshot.data().mission_id));
+    if (!missionSnapshot.exists()) throw new Error('No se encontró la misión de la tarea.');
+    const eventId = `task_${progressId}`;
+    const eventRef = courseXPEntryRef(eventId);
+    const userRef = doc(db, 'users', userId);
+
     await runTransaction(db, async (transaction) => {
+      const [eventSnapshot, currentProgress, userSnapshot] = await Promise.all([
+        transaction.get(eventRef),
+        transaction.get(progressRef),
+        xpReward > 0 ? transaction.get(userRef) : Promise.resolve(null)
+      ]);
+      if (eventSnapshot.exists()) return;
+      if (!currentProgress.exists() || currentProgress.data().user_id !== userId) {
+        throw new Error('El progreso de la tarea no pertenece al estudiante.');
+      }
+      if (xpReward > 0 && !userSnapshot?.exists()) {
+        throw new Error('No se encontró el perfil del estudiante.');
+      }
+
       // Update progress
-      const progressRef = doc(progressCollection, progressId);
       transaction.update(progressRef, {
         status: 'completed',
         completed_at: serverTimestamp(),
         xp_earned: xpReward,
         approval_status: 'approved', // Auto-aprobado
+        ...(xpReward > 0 ? { course_xp_event_id: eventId } : {}),
+        ...(syndicateId && syndicateXpEnabled
+          ? { team_xp_progress_id: progressId }
+          : {}),
         updated_at: serverTimestamp()
       });
 
       // Increment user XP
-      const userRef = doc(db, 'users', userId);
-      transaction.update(userRef, {
-        xp_total: increment(xpReward),
-        updated_at: serverTimestamp()
-      });
+      if (xpReward > 0) {
+        transaction.update(userRef, {
+          xp_total: increment(xpReward),
+          last_course_xp_event_id: eventId,
+          updated_at: serverTimestamp()
+        });
+        transaction.set(eventRef, courseXPEntry(
+          userId,
+          missionSnapshot.data().course_id,
+          xpReward,
+          'task',
+          progressId,
+          userId
+        ));
+      }
 
       // Increment syndicate XP if applicable
       if (syndicateId && syndicateXpEnabled) {
         const syndicateRef = doc(db, 'syndicates', syndicateId);
         transaction.update(syndicateRef, {
           total_xp: increment(xpReward),
+          last_xp_progress_id: progressId,
           updated_at: serverTimestamp()
         });
       }
@@ -139,7 +177,7 @@ export const progressService = {
         responsabilidadCtx.worldId,
         responsabilidadCtx.missionId,
         isOnTime,
-        responsabilidadCtx.stageId
+        progressId
       );
     }
 
@@ -187,31 +225,65 @@ export const progressService = {
     docenteId: string
   ): Promise<void> {
     // Leer el progreso antes de la transacción para obtener datos de responsabilidad
-    const progressSnap = await getDoc(doc(progressCollection, progressId));
+    const progressRef = doc(progressCollection, progressId);
+    const progressSnap = await getDoc(progressRef);
     const progressData = progressSnap.exists() ? progressSnap.data() : null;
+    if (!progressData) throw new Error('No se encontró el progreso de la tarea.');
+    const missionSnapshot = await getDoc(doc(db, 'missions', progressData.mission_id));
+    if (!missionSnapshot.exists()) throw new Error('No se encontró la misión de la tarea.');
+    const eventId = `task_${progressId}`;
+    const eventRef = courseXPEntryRef(eventId);
+    const userRef = doc(db, 'users', userId);
 
     await runTransaction(db, async (transaction) => {
+      const [eventSnapshot, currentProgress, userSnapshot] = await Promise.all([
+        transaction.get(eventRef),
+        transaction.get(progressRef),
+        xpReward > 0 ? transaction.get(userRef) : Promise.resolve(null)
+      ]);
+      if (eventSnapshot.exists()) return;
+      if (!currentProgress.exists() || currentProgress.data().user_id !== userId) {
+        throw new Error('El progreso de la tarea no pertenece al estudiante.');
+      }
+      if (xpReward > 0 && !userSnapshot?.exists()) {
+        throw new Error('No se encontró el perfil del estudiante.');
+      }
+
       // Update progress
-      const progressRef = doc(progressCollection, progressId);
       transaction.update(progressRef, {
         approval_status: 'approved',
         approved_by: docenteId,
         approved_at: serverTimestamp(),
+        ...(xpReward > 0 ? { course_xp_event_id: eventId } : {}),
+        ...(syndicateId && syndicateXpEnabled
+          ? { team_xp_progress_id: progressId }
+          : {}),
         updated_at: serverTimestamp()
       });
 
       // Increment user XP
-      const userRef = doc(db, 'users', userId);
-      transaction.update(userRef, {
-        xp_total: increment(xpReward),
-        updated_at: serverTimestamp()
-      });
+      if (xpReward > 0) {
+        transaction.update(userRef, {
+          xp_total: increment(xpReward),
+          last_course_xp_event_id: eventId,
+          updated_at: serverTimestamp()
+        });
+        transaction.set(eventRef, courseXPEntry(
+          userId,
+          missionSnapshot.data().course_id,
+          xpReward,
+          'task',
+          progressId,
+          docenteId
+        ));
+      }
 
       // Increment syndicate XP if applicable
       if (syndicateId && syndicateXpEnabled) {
         const syndicateRef = doc(db, 'syndicates', syndicateId);
         transaction.update(syndicateRef, {
           total_xp: increment(xpReward),
+          last_xp_progress_id: progressId,
           updated_at: serverTimestamp()
         });
       }
@@ -229,7 +301,7 @@ export const progressService = {
             mission.world_id,
             progressData.mission_id,
             progressData.is_on_time_delivery,
-            mission.stage_id ?? null
+            progressId
           );
         }
       } catch (err) {
@@ -265,43 +337,6 @@ export const progressService = {
     ]);
   },
 
-  // Otorgar XP de recompensa de la misión (cuando todas las tareas están aprobadas)
-  async awardMissionReward(
-    userId: string,
-    missionId: string,
-    missionXpReward: number,
-    syndicateId: string | null,
-    syndicateXpEnabled: boolean
-  ): Promise<void> {
-    await runTransaction(db, async (transaction) => {
-      console.log('💰 Otorgando XP de recompensa de misión:', {
-        userId,
-        missionId,
-        missionXpReward,
-        syndicateId,
-        syndicateXpEnabled
-      });
-
-      // Increment user XP
-      const userRef = doc(db, 'users', userId);
-      transaction.update(userRef, {
-        xp_total: increment(missionXpReward),
-        updated_at: serverTimestamp()
-      });
-
-      // Increment syndicate XP if applicable
-      if (syndicateId && syndicateXpEnabled) {
-        const syndicateRef = doc(db, 'syndicates', syndicateId);
-        transaction.update(syndicateRef, {
-          total_xp: increment(missionXpReward),
-          updated_at: serverTimestamp()
-        });
-      }
-
-      console.log('✅ XP de recompensa de misión otorgado exitosamente');
-    });
-  },
-
   // Otorgar XP de misión MANUAL por el docente (NUEVO)
   async awardManualMissionXP(
     userId: string,
@@ -311,6 +346,19 @@ export const progressService = {
     syndicateId: string | null,
     syndicateXpEnabled: boolean
   ): Promise<void> {
+    const missionSnapshot = await getDoc(doc(db, 'missions', missionId));
+    if (!missionSnapshot.exists()) throw new Error('No se encontró la misión.');
+    const eventRef = doc(collection(db, 'course_xp_ledger'));
+    const userRef = doc(db, 'users', userId);
+    const progressSnapshot = await getDocs(query(
+      progressCollection,
+      where('user_id', '==', userId),
+      where('mission_id', '==', missionId)
+    ));
+    const progressRef = progressSnapshot.empty
+      ? null
+      : doc(progressCollection, progressSnapshot.docs[0].id);
+
     await runTransaction(db, async (transaction) => {
       console.log('💰 Otorgando XP manual de misión:', {
         userId,
@@ -321,12 +369,15 @@ export const progressService = {
         syndicateXpEnabled
       });
 
-      // Increment user XP
-      const userRef = doc(db, 'users', userId);
-      transaction.update(userRef, {
-        xp_total: increment(customXP),
-        updated_at: serverTimestamp()
-      });
+      const [existingEvent, userSnapshot, progressDoc] = await Promise.all([
+        transaction.get(eventRef),
+        customXP > 0 ? transaction.get(userRef) : Promise.resolve(null),
+        progressRef ? transaction.get(progressRef) : Promise.resolve(null)
+      ]);
+      if (existingEvent.exists()) return;
+      if (customXP > 0 && !userSnapshot?.exists()) {
+        throw new Error('No se encontró el perfil del estudiante.');
+      }
 
       // Increment syndicate XP if applicable
       if (syndicateId && syndicateXpEnabled) {
@@ -337,19 +388,23 @@ export const progressService = {
         });
       }
 
-      // Mark mission XP as awarded in one of the student's progress records
-      // Find any progress record for this user and mission
-      const progressQuery = query(
-        progressCollection,
-        where('user_id', '==', userId),
-        where('mission_id', '==', missionId)
-      );
-      const progressSnapshot = await getDocs(progressQuery);
-      
-      if (!progressSnapshot.empty) {
-        // Update the first progress record to mark mission XP as awarded
-        const firstProgressDoc = progressSnapshot.docs[0];
-        const progressRef = doc(progressCollection, firstProgressDoc.id);
+      if (customXP > 0) {
+        transaction.update(userRef, {
+          xp_total: increment(customXP),
+          last_course_xp_event_id: eventRef.id,
+          updated_at: serverTimestamp()
+        });
+        transaction.set(eventRef, courseXPEntry(
+          userId,
+          missionSnapshot.data().course_id,
+          customXP,
+          'manual_mission',
+          missionId,
+          docenteId
+        ));
+      }
+
+      if (progressRef && progressDoc?.exists()) {
         transaction.update(progressRef, {
           mission_xp_awarded: customXP,
           mission_xp_awarded_by: docenteId,
